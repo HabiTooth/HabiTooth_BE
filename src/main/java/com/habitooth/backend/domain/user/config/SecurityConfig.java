@@ -1,15 +1,23 @@
 package com.habitooth.backend.domain.user.config;
 
+import com.habitooth.backend.domain.user.service.CustomUserDetailsService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 @Configuration
 @EnableWebSecurity
+@RequiredArgsConstructor
 public class SecurityConfig {
+
+    private final JwtTokenProvider jwtTokenProvider;
+    private final CustomUserDetailsService customUserDetailsService;
 
     // 비밀번호 암호화에 사용할 빈 등록
     @Bean
@@ -21,9 +29,17 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
-                .csrf(csrf -> csrf.disable()) // 로컬 테스트를 위해 CSRF 보호 비활성화
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(session ->
+                        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS) // JWT 사용하므로 세션 사용 안 함
+                )
                 .authorizeHttpRequests(auth -> auth
-                        .anyRequest().permitAll() // 일단 개발 편의를 위해 모든 API 요청 허용 -> 추후 수정 필요
+                        .requestMatchers("/api/auth/**").permitAll() // 회원가입, 로그인은 인증 불필요
+                        .anyRequest().authenticated()                // 나머지는 인증 필요
+                )
+                .addFilterBefore(
+                        new JwtAuthenticationFilter(jwtTokenProvider, customUserDetailsService),
+                        UsernamePasswordAuthenticationFilter.class   // 필터 등록
                 );
 
         return http.build();
