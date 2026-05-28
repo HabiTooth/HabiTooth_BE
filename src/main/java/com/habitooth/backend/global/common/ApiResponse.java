@@ -13,7 +13,7 @@ public class ApiResponse<T> {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private final T result;
 
-    public static <T> ApiResponse<T> onSuccess(final T result) {
+    public static <T> ApiResponse<T> success(final T result) {
         return new ApiResponse<>(true, "COMMON200", "요청에 성공했습니다.", result);
     }
 
@@ -21,7 +21,7 @@ public class ApiResponse<T> {
         return new ApiResponse<>(true, "COMMON200", "요청에 성공했습니다.", null);
     }
 
-    public static <T> ApiResponse<T> onSuccess(String code, String message, T data) {
+    public static <T> ApiResponse<T> success(String code, String message, T data) {
         return new ApiResponse<>(true, code, message, data);
     }
 
