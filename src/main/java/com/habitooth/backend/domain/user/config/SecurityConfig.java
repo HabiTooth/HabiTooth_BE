@@ -35,6 +35,11 @@ public class SecurityConfig {
                 )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/**").permitAll() // 회원가입, 로그인은 인증 불필요
+                        .requestMatchers(                              // swagger
+                                "/swagger-ui/**",
+                                "/swagger-ui.html",
+                                "/v3/api-docs/**"
+                        ).permitAll()
                         .anyRequest().authenticated()                // 나머지는 인증 필요
                 )
                 .addFilterBefore(
