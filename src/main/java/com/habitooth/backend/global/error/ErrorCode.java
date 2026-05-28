@@ -16,6 +16,8 @@ public enum ErrorCode {
     // Auth
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "AUTH4001", "인증이 필요합니다."),
     FORBIDDEN(HttpStatus.FORBIDDEN, "AUTH4003", "접근 권한이 없습니다."),
+    SOCIAL_LOGIN_FAILED(HttpStatus.BAD_REQUEST, "AUTH4002", "소셜 로그인에 실패했습니다."),
+    UNSUPPORTED_PROVIDER(HttpStatus.BAD_REQUEST, "AUTH4004", "지원하지 않는 소셜 로그인입니다."),
 
     // User
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "USER4004", "사용자를 찾을 수 없습니다."),

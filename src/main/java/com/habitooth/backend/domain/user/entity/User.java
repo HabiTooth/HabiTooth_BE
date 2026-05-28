@@ -25,7 +25,7 @@ public class User {
     @Column(nullable = false, unique = true)
     private String email;
 
-    @Column(name = "password_hash", nullable = false)
+    @Column(name = "password_hash") // 소셜 로그인 사용자는 비밀번호 X
     private String password;
 
     @Column(nullable = false)
@@ -34,15 +34,20 @@ public class User {
     @Column(name = "birth_date")
     private LocalDate birthDate;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private SocialProvider provider;
+
     @CreatedDate
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
     @Builder
-    public User(String email, String password, String name, LocalDate birthDate) {
+    public User(String email, String password, String name, LocalDate birthDate, SocialProvider provider) {
         this.email = email;
         this.password = password;
         this.name = name;
         this.birthDate = birthDate;
+        this.provider = provider;
     }
 }

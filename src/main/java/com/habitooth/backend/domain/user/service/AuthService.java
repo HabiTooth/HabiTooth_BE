@@ -1,6 +1,7 @@
 package com.habitooth.backend.domain.user.service;
 
 import com.habitooth.backend.domain.user.config.JwtTokenProvider;
+import com.habitooth.backend.domain.user.dto.request.SocialLoginRequest;
 import com.habitooth.backend.domain.user.converter.AuthConverter;
 import com.habitooth.backend.domain.user.dto.request.LoginRequest;
 import com.habitooth.backend.domain.user.dto.request.SignUpRequest;
@@ -14,6 +15,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.habitooth.backend.global.error.CustomException;
 import com.habitooth.backend.global.error.ErrorCode;
+import com.habitooth.backend.domain.user.converter.OAuthConverter;
+import com.habitooth.backend.domain.user.entity.SocialProvider;
+
+import java.util.Map;
+
 
 @Service
 @RequiredArgsConstructor
@@ -22,6 +28,8 @@ public class AuthService {
     private final UserRepository userRepository;
     private final BCryptPasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
+    private final KakaoOAuthService kakaoOAuthService;
+    private final GoogleOAuthService googleOAuthService;
 
     @Transactional
     public void signUp(SignUpRequest request) {
@@ -54,6 +62,32 @@ public class AuthService {
         // 검증 성공 시 JWT 토큰 발급
         String accessToken = jwtTokenProvider.createToken(user.getEmail());
 
+        return AuthConverter.toLoginResponse(accessToken);
+    }
+
+    @Transactional
+    public LoginResponse socialLogin(SocialLoginRequest request) {
+        // provider 확인
+        SocialProvider provider;
+        Map<String, String> userInfo;
+
+        if ("kakao".equalsIgnoreCase(request.getProvider())) {
+            provider = SocialProvider.KAKAO;
+            String accessToken = kakaoOAuthService.getAccessToken(request.getAuthCode(), request.getRedirectUri());
+            userInfo = kakaoOAuthService.getUserInfo(accessToken);
+        } else if ("google".equalsIgnoreCase(request.getProvider())) {
+            provider = SocialProvider.GOOGLE;
+            String accessToken = googleOAuthService.getAccessToken(request.getAuthCode(), request.getRedirectUri());
+            userInfo = googleOAuthService.getUserInfo(accessToken);
+        } else {
+            throw new CustomException(ErrorCode.UNSUPPORTED_PROVIDER);
+        }
+
+        // 기존 회원이면 로그인, 신규 회원이면 자동 회원가입
+        User user = userRepository.findByEmail(userInfo.get("email"))
+                .orElseGet(() -> userRepository.save(OAuthConverter.toUser(userInfo, provider)));
+
+        String accessToken = jwtTokenProvider.createToken(user.getEmail());
         return AuthConverter.toLoginResponse(accessToken);
     }
 }
