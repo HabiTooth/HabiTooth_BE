@@ -13,7 +13,7 @@ public class ApiResponse<T> {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private final T result;
 
-    public static <T> ApiResponse<T> onSuccess(final T result) {
+    public static <T> ApiResponse<T> success(final T result) {
         return new ApiResponse<>(true, "COMMON200", "요청에 성공했습니다.", result);
     }
 
@@ -21,7 +21,7 @@ public class ApiResponse<T> {
         return new ApiResponse<>(true, "COMMON200", "요청에 성공했습니다.", null);
     }
 
-    public static <T> ApiResponse<T> onSuccess(String code, String message, T data) {
+    public static <T> ApiResponse<T> success(String code, String message, T data) {
         return new ApiResponse<>(true, code, message, data);
     }
 
@@ -31,5 +31,23 @@ public class ApiResponse<T> {
 
     public static <T> ApiResponse<T> fail(String code, String message, T data) {
         return new ApiResponse<>(false, code, message, data);
+    }
+
+    /**
+     * 기존 코드 호환용 메서드.
+     * 신규 코드에서는 success() 사용 권장.
+     */
+    @Deprecated
+    public static <T> ApiResponse<T> onSuccess(final T result) {
+        return success(result);
+    }
+
+    /**
+     * 기존 코드 호환용 메서드.
+     * 신규 코드에서는 success() 사용 권장.
+     */
+    @Deprecated
+    public static <T> ApiResponse<T> onSuccess(String code, String message, T data) {
+        return success(code, message, data);
     }
 }
