@@ -21,6 +21,11 @@ public enum ErrorCode {
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "USER4004", "사용자를 찾을 수 없습니다."),
     DUPLICATED_EMAIL(HttpStatus.CONFLICT, "USER4009", "이미 사용 중인 이메일입니다."),
 
+    // Image
+    EMPTY_IMAGE_FILE(HttpStatus.BAD_REQUEST, "IMAGE4001", "이미지 파일이 비어 있습니다."),
+    INVALID_IMAGE_FILE(HttpStatus.BAD_REQUEST, "IMAGE4002", "유효하지 않은 이미지 파일입니다."),
+    IMAGE_UPLOAD_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "IMAGE5001", "이미지 업로드에 실패했습니다."),
+
     ;
 
     private final HttpStatus status;
