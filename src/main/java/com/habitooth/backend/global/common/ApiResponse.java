@@ -32,4 +32,22 @@ public class ApiResponse<T> {
     public static <T> ApiResponse<T> fail(String code, String message, T data) {
         return new ApiResponse<>(false, code, message, data);
     }
+
+    /**
+     * 기존 코드 호환용 메서드.
+     * 신규 코드에서는 success() 사용 권장.
+     */
+    @Deprecated
+    public static <T> ApiResponse<T> onSuccess(final T result) {
+        return success(result);
+    }
+
+    /**
+     * 기존 코드 호환용 메서드.
+     * 신규 코드에서는 success() 사용 권장.
+     */
+    @Deprecated
+    public static <T> ApiResponse<T> onSuccess(String code, String message, T data) {
+        return success(code, message, data);
+    }
 }
