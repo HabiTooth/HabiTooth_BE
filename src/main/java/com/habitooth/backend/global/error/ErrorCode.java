@@ -16,10 +16,13 @@ public enum ErrorCode {
     // Auth
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "AUTH4001", "인증이 필요합니다."),
     FORBIDDEN(HttpStatus.FORBIDDEN, "AUTH4003", "접근 권한이 없습니다."),
+    SOCIAL_LOGIN_FAILED(HttpStatus.BAD_REQUEST, "AUTH4002", "소셜 로그인에 실패했습니다."),
+    UNSUPPORTED_PROVIDER(HttpStatus.BAD_REQUEST, "AUTH4004", "지원하지 않는 소셜 로그인입니다."),
 
     // User
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "USER4004", "사용자를 찾을 수 없습니다."),
     DUPLICATED_EMAIL(HttpStatus.CONFLICT, "USER4009", "이미 사용 중인 이메일입니다."),
+    INVALID_PASSWORD(HttpStatus.UNAUTHORIZED, "USER4011", "비밀번호가 일치하지 않습니다."),
 
     // Image
     EMPTY_IMAGE_FILE(HttpStatus.BAD_REQUEST, "IMAGE4001", "이미지 파일이 비어 있습니다."),
