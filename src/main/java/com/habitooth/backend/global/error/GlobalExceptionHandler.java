@@ -19,6 +19,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(CustomException.class)
     public ResponseEntity<ApiResponse<Void>> handleCustomException(CustomException e) {
         ErrorCode errorCode = e.getErrorCode();
+        System.out.println("CustomException 발생: " + errorCode.getCode() + " / " + errorCode.getMessage()); // 소셜 로그인 에러
 
         return ResponseEntity
                 .status(errorCode.getStatus())
