@@ -47,8 +47,6 @@ public class KakaoOAuthService {
             );
             return (String) response.getBody().get("access_token");
         } catch (Exception e) {
-            System.out.println("소셜 로그인 에러: " + e.getMessage()); // 소셜 로그인 에러
-            e.printStackTrace(); // 소셜 로그인 에러
             throw new CustomException(ErrorCode.SOCIAL_LOGIN_FAILED);
         }
     }
@@ -81,8 +79,6 @@ public class KakaoOAuthService {
                     "name", name
             );
         } catch (Exception e) {
-            System.out.println("소셜 로그인 에러: " + e.getMessage()); // 소셜 로그인 에러
-            e.printStackTrace(); // 소셜 로그인 에러
             throw new CustomException(ErrorCode.SOCIAL_LOGIN_FAILED);
         }
     }
