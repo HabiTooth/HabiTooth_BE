@@ -23,20 +23,20 @@ public class AuthController {
     @Operation(summary = "이메일 회원가입 API", description = "이메일/비밀번호/이름/생년월일로 회원가입합니다.")
     public ApiResponse<String> signUp(@RequestBody SignUpRequest request) {
         authService.signUp(request);
-        return ApiResponse.onSuccess("회원가입이 완료되었습니다.");
+        return ApiResponse.success("회원가입이 완료되었습니다.");
     }
 
     @PostMapping("/login")
     @Operation(summary = "이메일 로그인 API", description = "이메일/비밀번호로 로그인 후 JWT Access Token을 발급합니다.")
     public ApiResponse<LoginResponse> login(@RequestBody LoginRequest request) {
         LoginResponse response = authService.login(request);
-        return ApiResponse.onSuccess(response);
+        return ApiResponse.success(response);
     }
 
     @PostMapping("/social")
     @Operation(summary = "SNS 로그인 API", description = "카카오/구글 OAuth 인가 코드로 로그인 후 JWT Access Token을 발급합니다.")
     public ApiResponse<LoginResponse> socialLogin(@RequestBody SocialLoginRequest request) {
         LoginResponse response = authService.socialLogin(request);
-        return ApiResponse.onSuccess(response);
+        return ApiResponse.success(response);
     }
 }
