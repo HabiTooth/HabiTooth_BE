@@ -29,6 +29,9 @@ public enum ErrorCode {
     INVALID_IMAGE_FILE(HttpStatus.BAD_REQUEST, "IMAGE4002", "유효하지 않은 이미지 파일입니다."),
     IMAGE_UPLOAD_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "IMAGE5001", "이미지 업로드에 실패했습니다."),
 
+    // Device
+    DEVICE_NOT_FOUND(HttpStatus.NOT_FOUND, "DEVICE_404", "디바이스를 찾을 수 없습니다."),
+    DEVICE_ALREADY_REGISTERED(HttpStatus.CONFLICT, "DEVICE_409", "이미 등록된 디바이스입니다."),
     ;
 
     private final HttpStatus status;
