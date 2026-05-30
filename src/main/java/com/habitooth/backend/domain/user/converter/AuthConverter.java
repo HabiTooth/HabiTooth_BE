@@ -2,6 +2,7 @@ package com.habitooth.backend.domain.user.converter;
 
 import com.habitooth.backend.domain.user.dto.request.SignUpRequest;
 import com.habitooth.backend.domain.user.dto.response.LoginResponse;
+import com.habitooth.backend.domain.user.entity.SocialProvider;
 import com.habitooth.backend.domain.user.entity.User;
 
 public class AuthConverter {
@@ -13,6 +14,7 @@ public class AuthConverter {
                 .password(encodedPassword)
                 .name(request.getName())
                 .birthDate(request.getBirthDate())
+                .provider(SocialProvider.EMAIL)
                 .build();
     }
 
