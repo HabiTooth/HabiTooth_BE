@@ -29,6 +29,23 @@ public enum ErrorCode {
     INVALID_IMAGE_FILE(HttpStatus.BAD_REQUEST, "IMAGE4002", "유효하지 않은 이미지 파일입니다."),
     IMAGE_UPLOAD_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "IMAGE5001", "이미지 업로드에 실패했습니다."),
 
+    //AI
+    SCAN_IMAGE_NOT_FOUND(HttpStatus.NOT_FOUND, "AI4001", "존재하지 않는 촬영 이미지입니다."),
+    SCAN_IMAGE_FILE_NOT_FOUND(HttpStatus.NOT_FOUND, "AI4002", "촬영 이미지 파일을 찾을 수 없습니다."),
+    SCAN_IMAGE_FILE_NOT_READABLE(HttpStatus.BAD_REQUEST, "AI4003", "촬영 이미지 파일을 읽을 수 없습니다."),
+    SCAN_IMAGE_URL_EMPTY(HttpStatus.BAD_REQUEST, "AI4004", "촬영 이미지 URL이 비어 있습니다."),
+    SCAN_IMAGE_URL_INVALID(HttpStatus.BAD_REQUEST, "AI4005", "촬영 이미지 URL 형식이 올바르지 않습니다."),
+
+    AI_SERVER_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "AI5001", "AI 서버에 연결할 수 없습니다."),
+    AI_SERVER_RESPONSE_ERROR(HttpStatus.BAD_GATEWAY, "AI5002", "AI 서버 응답 처리 중 오류가 발생했습니다."),
+    AI_TASK_INIT_FAILED(HttpStatus.BAD_GATEWAY, "AI5003", "AI 분석 태스크 초기화에 실패했습니다."),
+    AI_PREPROCESS_FAILED(HttpStatus.BAD_GATEWAY, "AI5004", "AI 이미지 전처리에 실패했습니다."),
+    AI_TOOTH_AREA_FAILED(HttpStatus.BAD_GATEWAY, "AI5005", "AI 치아 영역 분석에 실패했습니다."),
+    AI_CALCULUS_FAILED(HttpStatus.BAD_GATEWAY, "AI5006", "AI 치석 분석에 실패했습니다."),
+    AI_REPORT_FAILED(HttpStatus.BAD_GATEWAY, "AI5007", "AI 리포트 생성에 실패했습니다."),
+
+    AI_TOOTH_AREA_EMPTY(HttpStatus.BAD_GATEWAY, "AI5008", "치아 영역이 검출되지 않았습니다. 재촬영이 필요합니다."),
+    AI_REPORT_RESULT_EMPTY(HttpStatus.BAD_GATEWAY, "AI5009", "AI 리포트 결과가 비어 있습니다.");
     // Device
     DEVICE_NOT_FOUND(HttpStatus.NOT_FOUND, "DEVICE_404", "디바이스를 찾을 수 없습니다."),
     DEVICE_ALREADY_REGISTERED(HttpStatus.CONFLICT, "DEVICE_409", "이미 등록된 디바이스입니다."),
