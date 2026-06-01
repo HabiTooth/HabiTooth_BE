@@ -42,3 +42,6 @@ out/
 
 ### uploaded files ###
 /uploads/
+
+# ESP32 config
+esp32/demo_cameraWebServer_test/config.h
