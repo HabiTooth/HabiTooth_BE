@@ -45,7 +45,10 @@ public enum ErrorCode {
     AI_REPORT_FAILED(HttpStatus.BAD_GATEWAY, "AI5007", "AI 리포트 생성에 실패했습니다."),
 
     AI_TOOTH_AREA_EMPTY(HttpStatus.BAD_GATEWAY, "AI5008", "치아 영역이 검출되지 않았습니다. 재촬영이 필요합니다."),
-    AI_REPORT_RESULT_EMPTY(HttpStatus.BAD_GATEWAY, "AI5009", "AI 리포트 결과가 비어 있습니다.");
+    AI_REPORT_RESULT_EMPTY(HttpStatus.BAD_GATEWAY, "AI5009", "AI 리포트 결과가 비어 있습니다."),
+    AI_ANALYSIS_RESULT_SAVE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR,"AI5010","AI 분석 결과 저장 중 오류가 발생했습니다."),
+    ANALYSIS_RESULT_NOT_FOUND(HttpStatus.NOT_FOUND, "AI4010", "저장된 AI 분석 결과를 찾을 수 없습니다."),
+
     // Device
     DEVICE_NOT_FOUND(HttpStatus.NOT_FOUND, "DEVICE_404", "디바이스를 찾을 수 없습니다."),
     DEVICE_ALREADY_REGISTERED(HttpStatus.CONFLICT, "DEVICE_409", "이미 등록된 디바이스입니다."),
