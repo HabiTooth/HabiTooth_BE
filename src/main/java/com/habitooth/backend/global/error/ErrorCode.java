@@ -24,6 +24,10 @@ public enum ErrorCode {
     DUPLICATED_EMAIL(HttpStatus.CONFLICT, "USER4009", "이미 사용 중인 이메일입니다."),
     INVALID_PASSWORD(HttpStatus.UNAUTHORIZED, "USER4011", "비밀번호가 일치하지 않습니다."),
 
+    // Device
+    DEVICE_NOT_FOUND(HttpStatus.NOT_FOUND, "DEVICE_404", "디바이스를 찾을 수 없습니다."),
+    DEVICE_ALREADY_REGISTERED(HttpStatus.CONFLICT, "DEVICE_409", "이미 등록된 디바이스입니다."),
+
     // Image
     EMPTY_IMAGE_FILE(HttpStatus.BAD_REQUEST, "IMAGE4001", "이미지 파일이 비어 있습니다."),
     INVALID_IMAGE_FILE(HttpStatus.BAD_REQUEST, "IMAGE4002", "유효하지 않은 이미지 파일입니다."),
@@ -46,10 +50,8 @@ public enum ErrorCode {
 
     AI_TOOTH_AREA_EMPTY(HttpStatus.BAD_GATEWAY, "AI5008", "치아 영역이 검출되지 않았습니다. 재촬영이 필요합니다."),
     AI_REPORT_RESULT_EMPTY(HttpStatus.BAD_GATEWAY, "AI5009", "AI 리포트 결과가 비어 있습니다.");
-    // Device
-    DEVICE_NOT_FOUND(HttpStatus.NOT_FOUND, "DEVICE_404", "디바이스를 찾을 수 없습니다."),
-    DEVICE_ALREADY_REGISTERED(HttpStatus.CONFLICT, "DEVICE_409", "이미 등록된 디바이스입니다."),
-    ;
+
+
 
     private final HttpStatus status;
     private final String code;
