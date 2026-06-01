@@ -1,7 +1,7 @@
 package com.habitooth.backend.domain.ai.type;
 
 public enum RiskLevel {
-    GOOD,
+    NORMAL,
     CAUTION,
     DANGER
 }
