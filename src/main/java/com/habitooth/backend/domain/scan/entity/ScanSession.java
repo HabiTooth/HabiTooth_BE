@@ -1,5 +1,6 @@
 package com.habitooth.backend.domain.scan.entity;
 
+import com.habitooth.backend.domain.common.type.ScanSessionStatus;
 import com.habitooth.backend.global.common.BaseEntity;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -72,6 +73,10 @@ public class ScanSession extends BaseEntity {
                 .status(ScanSessionStatus.READY)
                 .startedAt(LocalDateTime.now())
                 .build();
+    }
+
+    public void updateStatus(ScanSessionStatus status) {
+        this.status = status;
     }
 
 }

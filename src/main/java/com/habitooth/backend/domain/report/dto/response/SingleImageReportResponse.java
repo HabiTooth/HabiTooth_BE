@@ -1,0 +1,46 @@
+package com.habitooth.backend.domain.report.dto.response;
+
+import com.habitooth.backend.domain.ai.type.AnalysisStatus;
+import com.habitooth.backend.domain.common.type.ViewType;
+import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.Builder;
+import lombok.Getter;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+@Getter
+@Builder
+@Schema(description = "단일 이미지 AI 분석 리포트 응답 DTO")
+public class SingleImageReportResponse {
+
+    @Schema(description = "분석 결과 ID", example = "1")
+    private Long analysisResultId;
+
+    @Schema(description = "촬영 이미지 ID", example = "1")
+    private Long scanImageId;
+
+    @Schema(description = "AI 분석 태스크 ID", example = "task_abc123")
+    private String taskId;
+
+    @Schema(description = "분석 상태", example = "SUCCESS")
+    private AnalysisStatus analysisStatus;
+
+    @Schema(description = "촬영 구역", example = "UPPER_CENTER")
+    private ViewType viewType;
+
+    @Schema(description = "전체 구강 점수", example = "82")
+    private Integer totalScore;
+
+    @Schema(description = "AI 추천 문구", example = "치석 의심 부위가 있어 꼼꼼한 관리가 필요합니다.")
+    private String recommendation;
+
+    @Schema(description = "치아 영역 분석 결과")
+    private List<ReportToothAreaResponse> teeth;
+
+    @Schema(description = "치석/치태 탐지 결과")
+    private List<ReportDetectedIssueResponse> issues;
+
+    @Schema(description = "분석 결과 생성 시각")
+    private LocalDateTime createdAt;
+}

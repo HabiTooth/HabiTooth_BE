@@ -35,6 +35,7 @@ public enum ErrorCode {
     SCAN_IMAGE_FILE_NOT_READABLE(HttpStatus.BAD_REQUEST, "AI4003", "촬영 이미지 파일을 읽을 수 없습니다."),
     SCAN_IMAGE_URL_EMPTY(HttpStatus.BAD_REQUEST, "AI4004", "촬영 이미지 URL이 비어 있습니다."),
     SCAN_IMAGE_URL_INVALID(HttpStatus.BAD_REQUEST, "AI4005", "촬영 이미지 URL 형식이 올바르지 않습니다."),
+    ANALYSIS_RESULT_NOT_FOUND(HttpStatus.NOT_FOUND, "AI4010", "저장된 AI 분석 결과를 찾을 수 없습니다."),
 
     AI_SERVER_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "AI5001", "AI 서버에 연결할 수 없습니다."),
     AI_SERVER_RESPONSE_ERROR(HttpStatus.BAD_GATEWAY, "AI5002", "AI 서버 응답 처리 중 오류가 발생했습니다."),
@@ -47,11 +48,24 @@ public enum ErrorCode {
     AI_TOOTH_AREA_EMPTY(HttpStatus.BAD_GATEWAY, "AI5008", "치아 영역이 검출되지 않았습니다. 재촬영이 필요합니다."),
     AI_REPORT_RESULT_EMPTY(HttpStatus.BAD_GATEWAY, "AI5009", "AI 리포트 결과가 비어 있습니다."),
     AI_ANALYSIS_RESULT_SAVE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR,"AI5010","AI 분석 결과 저장 중 오류가 발생했습니다."),
-    ANALYSIS_RESULT_NOT_FOUND(HttpStatus.NOT_FOUND, "AI4010", "저장된 AI 분석 결과를 찾을 수 없습니다."),
 
     // Device
     DEVICE_NOT_FOUND(HttpStatus.NOT_FOUND, "DEVICE_404", "디바이스를 찾을 수 없습니다."),
     DEVICE_ALREADY_REGISTERED(HttpStatus.CONFLICT, "DEVICE_409", "이미 등록된 디바이스입니다."),
+
+    // Scan Session
+    SESSION_NOT_FOUND(HttpStatus.NOT_FOUND, "SCANSESSION_404", "촬영 세션을 찾을 수 없습니다."),
+    NO_IMAGES_IN_SESSION(HttpStatus.NOT_FOUND, "SCANSESSION_4001", "촬영 세션에 등록된 이미지가 없습니다."),
+
+    // Tooth Aggregation
+    TOOTH_AGGREGATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "AI5011", "치아별 분석 결과 집계 중 오류가 발생했습니다."),
+
+    // File Upload / Storage
+    INVALID_MULTIPART_REQUEST(HttpStatus.BAD_REQUEST, "IMAGE4003", "Multipart 요청이 올바르지 않습니다."),
+    FILE_SAVE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "IMAGE5002", "파일 저장 중 오류가 발생했습니다."),
+
+    // Session Analyze
+    ANALYZE_SESSION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "AI5020", "세션 단위 분석 실행 중 오류가 발생했습니다.");
     ;
 
     private final HttpStatus status;

@@ -11,10 +11,10 @@ import com.habitooth.backend.domain.ai.dto.response.AiAnalyzeResponse;
 import com.habitooth.backend.domain.ai.dto.response.DetectedIssueResult;
 import com.habitooth.backend.domain.ai.dto.response.PolygonPoint;
 import com.habitooth.backend.domain.ai.dto.response.ToothAreaResult;
-import com.habitooth.backend.domain.ai.type.LesionType;
-import com.habitooth.backend.domain.ai.type.LightType;
-import com.habitooth.backend.domain.ai.type.RiskLevel;
-import com.habitooth.backend.domain.ai.type.ViewType;
+import com.habitooth.backend.domain.common.type.LesionType;
+import com.habitooth.backend.domain.common.type.LightType;
+import com.habitooth.backend.domain.common.type.RiskLevel;
+import com.habitooth.backend.domain.common.type.ViewType;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -53,7 +53,7 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
 
         predictToothArea(taskId);
 
-        if (lightType == LightType.WHITE_LED) {
+        if (lightType == LightType.WHITE_LIGHT) {
             predictCalculus(taskId, lightType);
         }
 

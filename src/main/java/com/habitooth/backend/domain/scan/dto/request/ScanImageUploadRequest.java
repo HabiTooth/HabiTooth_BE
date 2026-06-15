@@ -1,7 +1,7 @@
-package com.habitooth.backend.domain.scan.dto;
+package com.habitooth.backend.domain.scan.dto.request;
 
-import com.habitooth.backend.domain.scan.entity.ScanImageType;
-import com.habitooth.backend.domain.scan.entity.ScanRegion;
+import com.habitooth.backend.domain.common.type.LightType;
+import com.habitooth.backend.domain.common.type.ViewType;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
 
@@ -17,8 +17,8 @@ public class ScanImageUploadRequest {
     private Long deviceId;
 
     @NotNull(message = "이미지 타입은 필수입니다.")
-    private ScanImageType imageType;
+    private LightType imageType;
 
     @NotNull(message = "촬영 영역은 필수입니다.")
-    private ScanRegion region;
+    private ViewType region;
 }

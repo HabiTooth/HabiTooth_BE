@@ -1,9 +1,9 @@
 package com.habitooth.backend.domain.scan.controller;
 
-import com.habitooth.backend.domain.scan.dto.ScanImageUploadRequest;
-import com.habitooth.backend.domain.scan.dto.ScanImageUploadResponse;
-import com.habitooth.backend.domain.scan.entity.ScanImageType;
-import com.habitooth.backend.domain.scan.entity.ScanRegion;
+import com.habitooth.backend.domain.common.type.LightType;
+import com.habitooth.backend.domain.common.type.ViewType;
+import com.habitooth.backend.domain.scan.dto.request.ScanImageUploadRequest;
+import com.habitooth.backend.domain.scan.dto.response.ScanImageUploadResponse;
 import com.habitooth.backend.domain.scan.service.ScanImageService;
 import com.habitooth.backend.global.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,15 +26,15 @@ public class ScanController {
     public ApiResponse<ScanImageUploadResponse> uploadImage(
             @RequestParam Long userId,
             @RequestParam Long deviceId,
-            @RequestParam ScanImageType imageType,
-            @RequestParam ScanRegion region,
+            @RequestParam LightType lightType,
+            @RequestParam ViewType viewType,
             @RequestPart("file") MultipartFile file
     ) {
         ScanImageUploadRequest request = ScanImageUploadRequest.builder()
                 .userId(userId)
                 .deviceId(deviceId)
-                .imageType(imageType)
-                .region(region)
+                .imageType(lightType)
+                .region(viewType)
                 .build();
 
         ScanImageUploadResponse response = scanService.uploadImage(request, file);

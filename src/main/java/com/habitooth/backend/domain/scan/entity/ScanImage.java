@@ -1,6 +1,7 @@
 package com.habitooth.backend.domain.scan.entity;
 
-import com.habitooth.backend.global.common.BaseEntity;
+import com.habitooth.backend.domain.common.type.LightType;
+import com.habitooth.backend.domain.common.type.ViewType;
 import jakarta.persistence.*;
 import lombok.Builder;
 import lombok.Getter;
@@ -27,12 +28,12 @@ public class ScanImage {
     private ScanSession scanSession;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "image_type", nullable = false)
-    private ScanImageType imageType;
+    @Column(name = "light_type", nullable = false)
+    private LightType lightType;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "region", nullable = false)
-    private ScanRegion region;
+    @Column(name = "view_type", nullable = false)
+    private ViewType viewType;
 
     @Column(name = "s3_url", nullable = false, length = 1000)
     private String imageUrl;
@@ -47,28 +48,29 @@ public class ScanImage {
     @Builder
     private ScanImage(
             ScanSession scanSession,
-            ScanImageType imageType,
-            ScanRegion region,
+            LightType lightType,
+            ViewType viewType,
             String imageUrl,
             LocalDateTime capturedAt
     ) {
         this.scanSession = scanSession;
-        this.imageType = imageType;
-        this.region = region;
+        this.lightType = lightType;
+        this.viewType = viewType;
         this.imageUrl = imageUrl;
         this.capturedAt = capturedAt;
     }
 
+
     public static ScanImage create(
             ScanSession scanSession,
-            ScanImageType imageType,
-            ScanRegion region,
+            LightType lightType,
+            ViewType viewType,
             String imageUrl
     ) {
         return ScanImage.builder()
                 .scanSession(scanSession)
-                .imageType(imageType)
-                .region(region)
+                .lightType(lightType)
+                .viewType(viewType)
                 .imageUrl(imageUrl)
                 .capturedAt(LocalDateTime.now())
                 .build();

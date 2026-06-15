@@ -1,7 +1,7 @@
 package com.habitooth.backend.domain.ai.entity;
 
-import com.habitooth.backend.domain.ai.type.LesionType;
-import com.habitooth.backend.domain.ai.type.RiskLevel;
+import com.habitooth.backend.domain.common.type.LesionType;
+import com.habitooth.backend.domain.common.type.RiskLevel;
 import com.habitooth.backend.global.common.BaseEntity;
 import jakarta.persistence.*;
 import lombok.*;

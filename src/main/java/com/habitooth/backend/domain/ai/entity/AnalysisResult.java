@@ -1,7 +1,7 @@
 package com.habitooth.backend.domain.ai.entity;
 
 import com.habitooth.backend.domain.ai.type.AnalysisStatus;
-import com.habitooth.backend.domain.ai.type.ViewType;
+import com.habitooth.backend.domain.common.type.ViewType;
 import com.habitooth.backend.domain.scan.entity.ScanImage;
 import com.habitooth.backend.global.common.BaseEntity;
 import jakarta.persistence.*;
