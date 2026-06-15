@@ -1,4 +1,4 @@
-package com.habitooth.backend.domain.ai.type;
+package com.habitooth.backend.domain.common.type;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 

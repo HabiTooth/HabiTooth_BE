@@ -1,7 +1,7 @@
 package com.habitooth.backend.domain.scan.converter;
 
-import com.habitooth.backend.domain.scan.dto.ScanImageUploadRequest;
-import com.habitooth.backend.domain.scan.dto.ScanImageUploadResponse;
+import com.habitooth.backend.domain.scan.dto.request.ScanImageUploadRequest;
+import com.habitooth.backend.domain.scan.dto.response.ScanImageUploadResponse;
 import com.habitooth.backend.domain.scan.entity.ScanImage;
 import com.habitooth.backend.domain.scan.entity.ScanSession;
 
@@ -33,8 +33,8 @@ public class ScanConverter {
         return ScanImageUploadResponse.builder()
                 .sessionId(scanImage.getScanSession().getId())
                 .imageId(scanImage.getId())
-                .imageType(scanImage.getImageType())
-                .region(scanImage.getRegion())
+                .lightType(scanImage.getLightType())
+                .viewType(scanImage.getViewType())
                 .imageUrl(scanImage.getImageUrl())
                 .build();
     }

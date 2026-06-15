@@ -1,8 +1,8 @@
 package com.habitooth.backend.domain.report.dto.response;
 
-import com.habitooth.backend.domain.ai.type.JawType;
-import com.habitooth.backend.domain.ai.type.SurfaceType;
-import com.habitooth.backend.domain.ai.type.ViewType;
+import com.habitooth.backend.domain.common.type.JawType;
+import com.habitooth.backend.domain.common.type.SurfaceType;
+import com.habitooth.backend.domain.common.type.ViewType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Getter;
@@ -29,7 +29,7 @@ public class ReportToothAreaResponse {
     @Schema(description = "치아 표면 구분 (OUTER/INNER)")
     private SurfaceType surfaceType;
 
-    @Schema(description = "촬영 구역", example = "UPPER_FRONT")
+    @Schema(description = "촬영 구역", example = "UPPER_CENTER")
     private ViewType viewType;
 
     @Schema(description = "치아 영역 polygon 좌표")

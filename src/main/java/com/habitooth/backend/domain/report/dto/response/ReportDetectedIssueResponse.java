@@ -1,7 +1,7 @@
 package com.habitooth.backend.domain.report.dto.response;
 
-import com.habitooth.backend.domain.ai.type.LesionType;
-import com.habitooth.backend.domain.ai.type.RiskLevel;
+import com.habitooth.backend.domain.common.type.LesionType;
+import com.habitooth.backend.domain.common.type.RiskLevel;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Getter;
