@@ -6,10 +6,12 @@
 #include "board_config.h"
 #include "config.h"
 
+// ----- 웹서버 --------
+void startCameraServer();  // 추가
+void setupLedFlash();      // 추가
+
 // ── WiFi / 서버 설정 ──────────────────────────
-const char* ssid     = WIFI_SSID;
-const char* password = WIFI_PASSWORD;
-const char* SERVER_IP = MY_SERVER_IP;  // 명령어 ipconfig
+const char* SERVER_IP = "";  // connectWiFi()에서 자동 설정
 const int   SERVER_PORT = 8080;
 
 // ── 스캔 파라미터 ─────────────────────────────
@@ -17,22 +19,39 @@ const int   SERVER_PORT = 8080;
 const long  USER_ID   = 3;
 const long  DEVICE_ID = 1;
 const char* IMAGE_TYPE = "WHITE_LIGHT"; // domain.scan.entity 참고
-const char* REGION     = "FRONT"; // domain.scan.entity 참고
+const char* REGION     = "OUTER_CENTER"; // domain.scan.entity 참고
 
 // ── LED 핀 ────────────────────────────────────
 #define LED_PIN 19
 
 // ─────────────────────────────────────────────
 void connectWiFi() {
+  const char* ssids[]     = { WIFI_SSID_1,     WIFI_SSID_2     };
+  const char* passwords[] = { WIFI_PASSWORD_1, WIFI_PASSWORD_2 };
+  const char* ips[]       = { SERVER_IP_1,     SERVER_IP_2     };
+
   WiFi.mode(WIFI_STA);
-  WiFi.begin(ssid, password);
   WiFi.setSleep(false);
-  Serial.print("WiFi connecting");
-  while (WiFi.status() != WL_CONNECTED) {
+
+  for (int i = 0; i < 2; i++) {
+    WiFi.begin(ssids[i], passwords[i]);
+    Serial.printf("Trying %s ...\n", ssids[i]);
+    int retry = 0;
+    while (WiFi.status() != WL_CONNECTED && retry < 20) {
+      delay(500);
+      Serial.print(".");
+      retry++;
+    }
+    if (WiFi.status() == WL_CONNECTED) {
+      SERVER_IP = ips[i];
+      Serial.println("\nWiFi connected: " + WiFi.localIP().toString());
+      Serial.printf("Server IP: %s\n", SERVER_IP);
+      return;
+    }
+    WiFi.disconnect();
     delay(500);
-    Serial.print(".");
   }
-  Serial.println("\nWiFi connected: " + WiFi.localIP().toString());
+  Serial.println("\nWiFi connect failed");
 }
 
 void uploadImage(camera_fb_t* fb) {
@@ -58,11 +77,11 @@ void uploadImage(camera_fb_t* fb) {
   bodyHead += String(DEVICE_ID) + "\r\n";
 
   bodyHead += "--" + boundary + "\r\n";
-  bodyHead += "Content-Disposition: form-data; name=\"imageType\"\r\n\r\n";
+  bodyHead += "Content-Disposition: form-data; name=\"lightType\"\r\n\r\n";
   bodyHead += String(IMAGE_TYPE) + "\r\n";
 
   bodyHead += "--" + boundary + "\r\n";
-  bodyHead += "Content-Disposition: form-data; name=\"region\"\r\n\r\n";
+  bodyHead += "Content-Disposition: form-data; name=\"viewType\"\r\n\r\n";
   bodyHead += String(REGION) + "\r\n";
 
   bodyHead += "--" + boundary + "\r\n";
@@ -159,9 +178,18 @@ void setup() {
     s->set_saturation(s, -2);
   }
   s->set_framesize(s, FRAMESIZE_QVGA);   // 업로드 시엔 QVGA로 충분
+  s->set_vflip(s, 0);  // 상하반전 OFF
+  s->set_xclk(s, LEDC_TIMER_0, 10);  // XCLK 10MHz로 고정
 
   // ── WiFi 연결 ─────────────────────────────────
   connectWiFi();
+
+  // ── 웹 서버 ─────────────────────────────────
+  startCameraServer();  
+
+  Serial.print("Camera Ready! Use 'http://");
+  Serial.print(WiFi.localIP());
+  Serial.println("' to connect");
 
   // // ── LED 안정화 대기 → 캡처 → 업로드 ────────────
   // Serial.println("LED warm-up...");
@@ -192,7 +220,7 @@ void loop() {
     cmd.trim();
     if (cmd == "shoot") {
       Serial.println("LED warm-up...");
-      delay(300);
+      delay(100);
       camera_fb_t* fb = esp_camera_fb_get();
       if (!fb) {
         Serial.println("Camera capture failed");
