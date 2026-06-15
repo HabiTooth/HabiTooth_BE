@@ -29,7 +29,7 @@ public class AiAnalysisController {
     public ApiResponse<AiAnalyzeResponse> analyze(
             @Valid @RequestBody AiAnalyzeRequest request
     ) {
-        AiAnalyzeResponse response = aiAnalysisService.analyze(request);
+        AiAnalyzeResponse response = aiAnalysisService.analyzeSingleImage(request);
         return ApiResponse.success(response);
     }
 

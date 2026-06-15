@@ -1,6 +1,6 @@
 package com.habitooth.backend.domain.ai.dto.response;
 
-import com.habitooth.backend.domain.ai.type.ViewType;
+import com.habitooth.backend.domain.common.type.ViewType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Getter;
@@ -18,7 +18,7 @@ public class AiAnalyzeResponse {
     @Schema(description = "FastAPI 분석 task ID", example = "b6f4d2e2-8e71-4f9c-9f76-0c67e68a1b91")
     private String taskId;
 
-    @Schema(description = "촬영 구역 타입", example = "UPPER_FRONT")
+    @Schema(description = "촬영 구역 타입", example = "UPPER_CENTER")
     private ViewType viewType;
 
     @Schema(description = "분석 상태", example = "COMPLETED")
