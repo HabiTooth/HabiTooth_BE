@@ -3,7 +3,11 @@ package com.habitooth.backend.domain.scan.repository;
 import com.habitooth.backend.domain.scan.entity.ScanSession;
 import com.habitooth.backend.domain.common.type.ScanSessionStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -16,4 +20,8 @@ public interface ScanSessionRepository extends JpaRepository<ScanSession, Long> 
     Optional<ScanSession> findFirstByUserIdAndStatusAndDeletedAtIsNullOrderByStartedAtDesc(Long userId, ScanSessionStatus status);
 
     List<ScanSession> findTop2ByUserIdAndStatusAndDeletedAtIsNullOrderByStartedAtDesc(Long userId, ScanSessionStatus status);
+
+    @Modifying
+    @Query("UPDATE ScanSession s SET s.deletedAt = :now WHERE s.userId = :userId AND s.deletedAt IS NULL")
+    void softDeleteAllByUserId(@Param("userId") Long userId, @Param("now") LocalDateTime now);
 }
