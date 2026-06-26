@@ -14,18 +14,18 @@ import java.time.LocalDateTime;
 @Getter
 @NoArgsConstructor
 @Table(name = "users")
-@EntityListeners(AuditingEntityListener.class) // created_at 자동 생성을 위한 리스너
+@EntityListeners(AuditingEntityListener.class)
 public class User {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "user_id") // ERD 반영: DB 컬럼명 지정
+    @Column(name = "user_id")
     private Long id;
 
     @Column(nullable = false, unique = true)
     private String email;
 
-    @Column(name = "password_hash") // 소셜 로그인 사용자는 비밀번호 X
+    @Column(name = "password_hash")
     private String password;
 
     @Column(nullable = false)
@@ -38,6 +38,12 @@ public class User {
     @Column(nullable = false)
     private SocialProvider provider;
 
+    @Column(name = "push_notification_enabled", nullable = false)
+    private boolean pushNotificationEnabled = true;
+
+    @Column(name = "report_notification_enabled", nullable = false)
+    private boolean reportNotificationEnabled = true;
+
     @CreatedDate
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
@@ -49,5 +55,17 @@ public class User {
         this.name = name;
         this.birthDate = birthDate;
         this.provider = provider;
+        this.pushNotificationEnabled = true;
+        this.reportNotificationEnabled = true;
+    }
+
+    public void updateProfile(String name, LocalDate birthDate) {
+        this.name = name;
+        this.birthDate = birthDate;
+    }
+
+    public void updateNotification(boolean pushNotificationEnabled, boolean reportNotificationEnabled) {
+        this.pushNotificationEnabled = pushNotificationEnabled;
+        this.reportNotificationEnabled = reportNotificationEnabled;
     }
 }
