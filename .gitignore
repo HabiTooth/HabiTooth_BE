@@ -43,5 +43,12 @@ out/
 ### uploaded files ###
 /uploads/
 
-# ESP32 config
+### ESP32 config
 esp32/demo_cameraWebServer_test/config.h
+
+### CLAUDE
+CLAUDE.md
+.claude/settings.json
+
+### UI
+/ui/
