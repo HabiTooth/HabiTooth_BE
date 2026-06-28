@@ -1,8 +1,13 @@
 package com.habitooth.backend.domain.report.controller;
 
+import com.habitooth.backend.domain.ai.dto.response.MeshCoordinateResponse;
+import com.habitooth.backend.domain.ai.service.AiAnalysisService;
 import com.habitooth.backend.domain.report.dto.response.SingleImageReportResponse;
 import com.habitooth.backend.domain.report.service.ReportService;
+import com.habitooth.backend.domain.scan.dto.response.SessionReportResponse;
 import com.habitooth.backend.global.common.ApiResponse;
+import com.habitooth.backend.global.error.ErrorCode;
+import com.habitooth.backend.global.error.handler.AiAnalysisHandler;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -16,6 +21,7 @@ import org.springframework.web.bind.annotation.*;
 public class ReportController {
 
     private final ReportService reportService;
+    private final AiAnalysisService aiAnalysisService;
 
     @GetMapping("/scan-images/{scanImageId}")
     @Operation(
@@ -33,4 +39,28 @@ public class ReportController {
         SingleImageReportResponse response = reportService.getLatestSingleImageReport(scanImageId);
         return ApiResponse.success(response);
     }
+
+    @Operation(
+            summary = "3D 시각화 레이캐스팅 전용 좌표 데이터 조회",
+            description = "Three.js 3D 치아 템플릿 매핑에 필요한 세션별 정규화 좌표 배열만 가볍게 조회합니다."
+    )
+    @GetMapping("/scan-sessions/{sessionId}/3d")
+    public ApiResponse<MeshCoordinateResponse> get3dMeshCoordinates(@PathVariable Long sessionId) {
+        MeshCoordinateResponse response = aiAnalysisService.getMeshCoordinates(sessionId);
+
+        // 데이터가 아직 생성되지 않았거나 비어있으면 AI5009 공통 예외 트리거
+        if (response == null || response.getMeshData().isEmpty()) {
+            throw new AiAnalysisHandler(ErrorCode.AI_REPORT_RESULT_EMPTY);
+        }
+
+        return ApiResponse.success(response);
+    }
+
+    @Operation(summary = "세션 분석 심플 리포트(치아별 상태 조회)", description = "FDI 치아 번호별 위험도 수치와 종합 점수")
+    @GetMapping("/scan-sessions/{sessionId}/simple")
+    public ApiResponse<SessionReportResponse> getSessionReport(@PathVariable Long sessionId) {
+        SessionReportResponse response = reportService.getSessionSimpleReport(sessionId);
+        return ApiResponse.success(response);
+    }
+
 }

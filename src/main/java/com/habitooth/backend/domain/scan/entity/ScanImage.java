@@ -6,12 +6,14 @@ import jakarta.persistence.*;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.LocalDateTime;
 
 @Getter
+@Setter
 @Entity
 @Table(name = "scan_image")
 @EntityListeners(AuditingEntityListener.class)
@@ -37,6 +39,12 @@ public class ScanImage {
 
     @Column(name = "s3_url", nullable = false, length = 1000)
     private String imageUrl;
+
+    @Column(name = "width")
+    private Integer width;
+
+    @Column(name = "height")
+    private Integer height;
 
     @CreatedDate
     @Column(name = "created_at", nullable = false)

@@ -8,5 +8,6 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 public class FastApiToothArea {
     private Integer areaId;
+    private Integer toothNumber;
     private List<FastApiPoint> polygon;
 }

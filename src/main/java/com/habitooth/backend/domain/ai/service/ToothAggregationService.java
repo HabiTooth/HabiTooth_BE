@@ -1,67 +1,91 @@
 package com.habitooth.backend.domain.ai.service;
 
-import com.habitooth.backend.domain.ai.entity.DetectionResult;
+import com.habitooth.backend.domain.ai.entity.AnalysisDetectedIssue;
 import com.habitooth.backend.domain.ai.entity.ToothStatus;
-import com.habitooth.backend.domain.ai.repository.DetectionResultRepository;
+import com.habitooth.backend.domain.ai.repository.AnalysisDetectedIssueRepository;
 import com.habitooth.backend.domain.ai.repository.ToothStatusRepository;
 import com.habitooth.backend.domain.common.type.RiskLevel;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional
 public class ToothAggregationService {
-    private final DetectionResultRepository detectionResultRepository;
+
+    private final AnalysisDetectedIssueRepository analysisDetectedIssueRepository;
     private final ToothStatusRepository toothStatusRepository;
 
-    public void aggregate(Long reportId) {
+    /**
+     * 다중 이미지 중복 검출 이슈를 치아 번호(FDI) 단위 최댓값 기준으로 평탄화하여 DB에 적재합니다.
+     * @param sessionId 촬영 세션 ID
+     * @return 집계 완료되어 저장된 ToothStatus 엔티티 목록
+     */
+    public List<ToothStatus> aggregate(Long sessionId) {
+        // 1. 세션의 모든 이미지에서 검출된 이슈 리스트 한방에 긁어오기
+        List<AnalysisDetectedIssue> rawIssues = analysisDetectedIssueRepository.findAllBySessionId(sessionId);
+        if (rawIssues.isEmpty()) {
+            return List.of();
+        }
 
-        List<DetectionResult> results =
-                detectionResultRepository.findByScanImage_ScanSession_Id(reportId);
+        // 2. 실제 FDI 치아 번호가 할당된 데이터만 그룹핑
+        Map<Integer, List<AnalysisDetectedIssue>> groupByTooth = rawIssues.stream()
+                .filter(issue -> issue.getToothNumber() != null)
+                .collect(Collectors.groupingBy(AnalysisDetectedIssue::getToothNumber));
 
-        Map<Integer, List<DetectionResult>> grouped =
-                results.stream()
-                        .collect(Collectors.groupingBy(DetectionResult::getToothNumber));
+        List<ToothStatus> aggregatedList = new ArrayList<>();
 
-        for (Map.Entry<Integer, List<DetectionResult>> entry : grouped.entrySet()) {
-
+        // 3. 치아별 평탄화 연산 및 데이터베이스 적재
+        for (Map.Entry<Integer, List<AnalysisDetectedIssue>> entry : groupByTooth.entrySet()) {
             Integer toothNumber = entry.getKey();
-            List<DetectionResult> list = entry.getValue();
+            List<AnalysisDetectedIssue> issueList = entry.getValue();
 
-            double maxConfidence = list.stream()
-                    .mapToDouble(DetectionResult::getConfidence)
+            // 동일 치아의 치석(CALCULUS) 결과 중 가장 신뢰도가 높은 최댓값 추출
+            double maxCalculusConf = issueList.stream()
+                    .filter(i -> "CALCULUS".equalsIgnoreCase(i.getLesionType().name()))
+                    .mapToDouble(AnalysisDetectedIssue::getConfidence)
                     .max()
                     .orElse(0.0);
 
-            double avgArea = list.stream()
-                    .mapToDouble(DetectionResult::getAreaRatio)
-                    .average()
+            // 동일 치아의 치태(PLAQUE) 결과 중 최댓값 추출
+            double maxPlaqueConf = issueList.stream()
+                    .filter(i -> "PLAQUE".equalsIgnoreCase(i.getLesionType().name()))
+                    .mapToDouble(AnalysisDetectedIssue::getConfidence)
+                    .max()
                     .orElse(0.0);
 
-            RiskLevel riskLevel = evaluateRisk(maxConfidence);
+            // 위험도 레벨(RiskLevel) 산정 규칙 대입 (기존 구조 활용)
+            RiskLevel finalRiskLevel = evaluateRisk(maxCalculusConf, maxPlaqueConf);
 
             ToothStatus status = ToothStatus.builder()
-                    .reportId(reportId)
+                    .sessionId(sessionId) // ERD 기준 컬럼명 매핑 (외래키)
                     .toothNumber(toothNumber)
-                    .riskLevel(riskLevel)
-                    .plaqueRatio(avgArea)
-                    .calculusRatio(avgArea)
+                    .riskLevel(finalRiskLevel)
+                    .calculusRatio((Double) maxCalculusConf * 100) // % 단위 스케일링
+                    .plaqueRatio((Double) maxPlaqueConf * 100)
                     .build();
 
             toothStatusRepository.save(status);
+            aggregatedList.add(status);
         }
+
+        return aggregatedList;
     }
 
-    private RiskLevel evaluateRisk(double confidence) {
-        if (confidence > 0.8) return RiskLevel.DANGER;
-        if (confidence > 0.5) return RiskLevel.CAUTION;
+    /**
+     * 치석 및 치태의 최대 신뢰도를 기반으로 종합 위험도를 평가합니다.
+     */
+    private RiskLevel evaluateRisk(double calculusConf, double plaqueConf) {
+        if (calculusConf >= 0.75 || plaqueConf >= 0.8) return RiskLevel.DANGER;
+        if (calculusConf > 0.0 || plaqueConf >= 0.4) return RiskLevel.CAUTION;
         return RiskLevel.NORMAL;
     }
-
 }

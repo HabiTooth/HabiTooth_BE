@@ -1,5 +1,6 @@
 package com.habitooth.backend.domain.ai.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.habitooth.backend.domain.common.type.ViewType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
@@ -28,6 +29,7 @@ public class AiAnalyzeResponse {
     private List<ToothAreaResult> teeth;
 
     @Schema(description = "치석 또는 치태 탐지 결과 목록")
+    @JsonProperty("detectedIssues")
     private List<DetectedIssueResult> issues;
 
     @Schema(description = "임시 구강 건강 점수", example = "82")

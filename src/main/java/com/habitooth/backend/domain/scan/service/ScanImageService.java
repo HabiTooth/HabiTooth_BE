@@ -20,6 +20,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.InputStream;
+
 @Service
 @RequiredArgsConstructor
 public class ScanImageService {
@@ -44,6 +49,16 @@ public class ScanImageService {
                 request,
                 imageUrl
         );
+
+        try(InputStream is = file.getInputStream()){
+            BufferedImage bufferedImage = ImageIO.read(is);
+            int width = bufferedImage.getWidth();
+            int height = bufferedImage.getHeight();
+            scanImage.setWidth(width);
+            scanImage.setHeight(height);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
 
         ScanImage savedImage = scanImageRepository.save(scanImage);
 
@@ -74,6 +89,16 @@ public class ScanImageService {
                 request.getViewType(),
                 imageUrl
         );
+
+        try(InputStream is = file.getInputStream()){
+            BufferedImage bufferedImage = ImageIO.read(is);
+            int width = bufferedImage.getWidth();
+            int height = bufferedImage.getHeight();
+            scanImage.setWidth(width);
+            scanImage.setHeight(height);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
 
         // 4. DB 저장
         return scanImageRepository.save(scanImage);
