@@ -8,9 +8,10 @@ import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
 import com.habitooth.backend.domain.ai.repository.AnalysisResultRepository;
 import com.habitooth.backend.domain.ai.service.AiAnalysisService;
 import com.habitooth.backend.domain.ai.type.AnalysisStatus;
+import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.scan.dto.AnalysisResultSummary;
 import com.habitooth.backend.domain.scan.dto.response.SessionAnalyzeResponse;
-import com.habitooth.backend.domain.scan.dto.response.SessionReportResponse;
+import com.habitooth.backend.domain.scan.dto.response.MeshCoordinateResponse;
 import com.habitooth.backend.domain.scan.dto.ToothSummary;
 import com.habitooth.backend.domain.scan.entity.ScanImage;
 import com.habitooth.backend.domain.scan.entity.ScanSession;
@@ -60,7 +61,7 @@ public class ScanSessionService {
         scanImageRepository.save(image);
     }
     @Transactional
-    public SessionAnalyzeResponse analyzeSession(Long sessionId) {
+    public SessionAnalyzeResponse analyzeSession(Long sessionId, LesionType target) {
 
         ScanSession session = scanSessionRepository.findById(sessionId)
                 .orElseThrow(()-> new ScanHandler(ErrorCode.SESSION_NOT_FOUND));
@@ -152,7 +153,7 @@ public class ScanSessionService {
 
     // 4. 세션 리포트
     @Transactional(readOnly = true)
-    public SessionReportResponse getSessionReport(Long sessionId) {
+    public MeshCoordinateResponse getSessionReport(Long sessionId) {
         // 1. session → images
         List<ScanImage> images =
                 scanImageRepository.findAllByScanSessionId(sessionId);
@@ -205,7 +206,7 @@ public class ScanSessionService {
             }
         }
 
-        return SessionReportResponse.builder()
+        return MeshCoordinateResponse.builder()
                 .sessionId(sessionId)
                 .averageScore(avgScore)
                 .toothSummaries(new ArrayList<>(map.values()))
