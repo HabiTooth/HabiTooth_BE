@@ -30,4 +30,8 @@ public class ToothAreaResult {
 
     @Schema(description = "치아 영역 polygon 좌표")
     private List<PolygonPoint> polygon;
+
+    public void updatePolygon(List<PolygonPoint> normalizedPolygon) {
+        this.polygon = normalizedPolygon;
+    }
 }

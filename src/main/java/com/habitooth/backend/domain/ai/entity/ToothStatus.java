@@ -19,8 +19,8 @@ public class ToothStatus {
     @Column(name = "tooth_status_id")
     private Long id;
 
-    @Column(name = "report_id", nullable = false)
-    private Long reportId;
+    @Column(name = "session_id", nullable = false) // ◀ reportId 대신 변경
+    private Long sessionId;
 
     @Column(name = "template_id")
     private Long templateId;

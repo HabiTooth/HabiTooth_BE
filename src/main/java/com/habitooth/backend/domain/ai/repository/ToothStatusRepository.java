@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Optional;
 
 public interface ToothStatusRepository extends JpaRepository<ToothStatus, Long> {
-    List<ToothStatus> findByReportId(Long reportId);
-
-    Optional<ToothStatus> findByReportIdAndToothNumber(Long reportId, Integer toothNumber);
+    List<ToothStatus> findAllBySessionId(Long sessionId);
+    Optional<ToothStatus> findBySessionIdAndToothNumber(Long SessionId, Integer toothNumber);
 }

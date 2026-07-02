@@ -16,12 +16,13 @@ import com.habitooth.backend.domain.common.type.LightType;
 import com.habitooth.backend.domain.common.type.RiskLevel;
 import com.habitooth.backend.domain.common.type.ViewType;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 import com.habitooth.backend.global.error.ErrorCode;
 import com.habitooth.backend.global.error.handler.AiAnalysisHandler;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.MultipartBodyBuilder;
@@ -34,10 +35,19 @@ import org.springframework.web.reactive.function.client.WebClientResponseExcepti
 
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class FastApiAiAnalysisClient implements AiAnalysisClient {
 
     private final WebClient aiWebClient;
+
+    private final double confidenceThreshold;
+
+    public FastApiAiAnalysisClient(
+            WebClient aiWebClient,
+            @Value("${ai.analysis.calculus.confidence-threshold:0.5}") double confidenceThreshold
+    ) {
+        this.aiWebClient = aiWebClient;
+        this.confidenceThreshold = confidenceThreshold;
+    }
 
     @Override
     public AiAnalyzeResponse analyze(
@@ -49,7 +59,7 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
     ) {
         String taskId = initializeTask();
 
-        preprocess(taskId, imageResource, filename);
+        preprocess(taskId, imageResource, filename, viewType);
 
         predictToothArea(taskId);
 
@@ -75,7 +85,7 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
                         .retrieve()
                         .bodyToMono(FastApiTaskInitResponse.class)
                         .block(),
-                    ErrorCode.AI_TASK_INIT_FAILED
+                ErrorCode.AI_TASK_INIT_FAILED
         );
 
 
@@ -87,13 +97,16 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
         return response.getTaskId();
     }
 
-    private void preprocess(String taskId, Resource imageResource, String filename) {
+    private void preprocess(String taskId, Resource imageResource, String filename, ViewType viewType) {
         MultipartBodyBuilder builder = new MultipartBodyBuilder();
         builder.part("task_id", taskId);
         builder.part("file", imageResource)
                 .filename(filename)
                 .contentType(MediaType.IMAGE_JPEG);
 
+        if (viewType != null) {
+            builder.part("zone", viewType.name());
+        }
         FastApiBaseResponse response = callFastApi(
                 () -> aiWebClient.post()
                         .uri("/api/ai/preprocess")
@@ -231,6 +244,9 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
                 .map(this::convertDetectedIssue)
                 .toList();
 
+        // recommendation/totalScore 는 FastAPI 가 '필터 이전 전체' 기준으로 만든 값이라
+        // confidence 필터를 거친 issues 와 개수가 어긋난다. 화면에 노출되는 issues 와
+        // 일치시키기 위해 필터링된 집합 기준으로 Spring 에서 재생성한다.
         return AiAnalyzeResponse.builder()
                 .scanImageId(scanImageId)
                 .taskId(taskId)
@@ -238,8 +254,8 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
                 .status("COMPLETED")
                 .teeth(teeth)
                 .issues(issues)
-                .totalScore(reportResponse.getResult().getTotalScore())
-                .recommendation(reportResponse.getResult().getRecommendation())
+                .totalScore(resolveTotalScore(issues))
+                .recommendation(buildRecommendation(issues))
                 .build();
     }
 
@@ -252,12 +268,18 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
     }
 
     private ToothAreaResult convertToothArea(FastApiToothArea area) {
-        Integer temporaryToothNumber = area.getAreaId();
+        // FastAPI 가 FDI 표준 번호(toothNumber)를 내려주면 그것을 사용하고,
+        // zone 불명/과검출 등으로 미할당(null)이면 areaId 로 폴백한다.
+        // 이렇게 해야 detectedIssues 의 FDI toothNumber 와 teeth 의 번호 체계가 일치해
+        // 프론트(Three.js)에서 병변-치아 매칭(templateRegionId)이 깨지지 않는다.
+        Integer toothNumber = (area.getToothNumber() != null)
+                ? area.getToothNumber()
+                : area.getAreaId();
 
         return ToothAreaResult.builder()
                 .areaId(area.getAreaId())
-                .toothNumber(temporaryToothNumber)
-                .templateRegionId(convertTemplateRegionId(temporaryToothNumber))
+                .toothNumber(toothNumber)
+                .templateRegionId(convertTemplateRegionId(toothNumber))
                 .polygon(convertPoints(area.getPolygon()))
                 .build();
     }
@@ -321,7 +343,37 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
     }
 
     private boolean isValidIssue(FastApiDetectedIssue issue) {
-        return issue.getConfidence() != null && issue.getConfidence() >= 0.5;
+        return issue.getConfidence() != null && issue.getConfidence() >= confidenceThreshold;
+    }
+
+    /**
+     * 필터링 후 치석 이슈 기준으로 종합 점수를 재계산
+     * FastAPI 의 산식(max(50, 100 - 이슈수 * 8))과 동일
+     */
+    private Integer resolveTotalScore(List<DetectedIssueResult> issues) {
+        return Math.max(50, 100 - issues.size() * 8);
+    }
+
+    /**
+     * 필터링된 치석 이슈 집합을 기준으로 소견 문구를 재생성
+     */
+    private String buildRecommendation(List<DetectedIssueResult> issues) {
+        int issueCount = issues.size();
+
+        if (issueCount == 0) {
+            return "구강 검사 결과 특이 소견이 발견되지 않았습니다. 현재의 구강 위생 상태를 잘 유지하세요.";
+        }
+
+        long affectedTeeth = issues.stream()
+                .map(DetectedIssueResult::getToothNumber)
+                .filter(Objects::nonNull)
+                .distinct()
+                .count();
+
+        return String.format(
+                "구강 검사 결과 치석이 %d개 부위에서 발견되었으며, 이는 약 %d개의 치아에 분포합니다. "
+                        + "스케일링 주기를 확인하시고 올바른 양치질 가이드를 참고하세요.",
+                issueCount, affectedTeeth);
     }
 
 }

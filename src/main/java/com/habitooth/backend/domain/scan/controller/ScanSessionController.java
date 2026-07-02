@@ -1,11 +1,15 @@
 package com.habitooth.backend.domain.scan.controller;
 
+import com.habitooth.backend.domain.ai.dto.response.AiAnalyzeResponse;
+import com.habitooth.backend.domain.ai.dto.response.SessionAnalyzeResponse;
+import com.habitooth.backend.domain.ai.service.AiAnalysisService;
+import com.habitooth.backend.domain.common.type.LesionType;
+import com.habitooth.backend.domain.report.service.ReportService;
 import com.habitooth.backend.domain.scan.converter.ScanConverter;
 import com.habitooth.backend.domain.scan.dto.request.ScanImageUploadRequestForSession;
 import com.habitooth.backend.domain.scan.dto.request.ScanSessionCreateRequest;
 import com.habitooth.backend.domain.scan.dto.response.ScanImageUploadResponse;
-import com.habitooth.backend.domain.scan.dto.response.SessionAnalyzeResponse;
-import com.habitooth.backend.domain.scan.dto.response.SessionReportResponse;
+import com.habitooth.backend.domain.scan.dto.response.MeshCoordinateResponse;
 import com.habitooth.backend.domain.scan.entity.ScanImage;
 import com.habitooth.backend.domain.scan.service.ScanImageService;
 import com.habitooth.backend.domain.scan.service.ScanSessionService;
@@ -19,6 +23,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import java.util.List;
 
 
 @RestController
@@ -28,6 +33,7 @@ import org.springframework.web.multipart.MultipartFile;
 public class ScanSessionController {
     private final ScanSessionService scanSessionService;
     private final ScanImageService scanImageService;
+    private final AiAnalysisService aiAnalysisService;
 
     @Operation(summary = "촬영 세션 생성")
     @PostMapping
@@ -52,23 +58,28 @@ public class ScanSessionController {
         return ApiResponse.success(ScanConverter.toScanImageUploadResponseDTO(scanImage));
     }
 
-    @Operation(summary = "세션 단위 AI 분석 실행")
+    @Operation(summary = "세션 단위 AI 분석 실행", description = "쿼리 파라미터 target(PLAQUE 또는 CALCULUS)이 없으면 전체 분석을, 있으면 해당 병변만 분석합니다.")
     @PostMapping("/{sessionId}/analyze")
     public ApiResponse<SessionAnalyzeResponse> analyzeSession(
-            @PathVariable Long sessionId
+            @PathVariable Long sessionId,
+            @RequestParam(required = false) LesionType target
     ) {
-        SessionAnalyzeResponse response =
-                scanSessionService.analyzeSession(sessionId);
+
+        // 1. 서비스 레이어로부터 각 이미지별 분석 결과 리스트를 수신
+        List<AiAnalyzeResponse> analyzeResults = aiAnalysisService.analyzeSession(sessionId, target);
+
+        // 2. 컨트롤러 반환 타입인 SessionAnalyzeResponse 객체로 래핑
+        SessionAnalyzeResponse response = new SessionAnalyzeResponse(sessionId, analyzeResults);
 
         return ApiResponse.success(response);
     }
 
     @Operation(summary = "세션 리포트 조회")
     @GetMapping("/{sessionId}/report")
-    public ApiResponse<SessionReportResponse> getReport(
+    public ApiResponse<MeshCoordinateResponse> getReport(
             @PathVariable Long sessionId
     ) {
-        SessionReportResponse response =
+        MeshCoordinateResponse response =
                 scanSessionService.getSessionReport(sessionId);
 
         return ApiResponse.success(response);
