@@ -50,16 +50,27 @@ public class ScanImageService {
                 imageUrl
         );
 
-        try(InputStream is = file.getInputStream()){
+        try (InputStream is = file.getInputStream()) {
             BufferedImage bufferedImage = ImageIO.read(is);
-            int width = bufferedImage.getWidth();
-            int height = bufferedImage.getHeight();
-            scanImage.setWidth(width);
-            scanImage.setHeight(height);
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
 
+            if (bufferedImage != null) {
+                int width = bufferedImage.getWidth();
+                int height = bufferedImage.getHeight();
+                scanImage.setWidth(width);
+                scanImage.setHeight(height);
+                log.info("[IMAGE_METADATA] 가로: {}, 세로: {} 정밀 확보 성공", width, height);
+            } else {
+                // 이미지 스트림이 오염되었거나 미지원 포맷일 때 기본 해상도로 Fallback 처리
+                log.warn("[IMAGE_WARN] ImageIO 파싱 실패(Null). 기본 해상도(1920x1080)로 대체합니다. 파일명: {}", file.getOriginalFilename());
+                scanImage.setWidth(1920);
+                scanImage.setHeight(1080);
+            }
+        } catch (IOException e) {
+            log.error("이미지 스트림 리딩 중 IO 장애 발생: {}", e.getMessage());
+            // 크기를 못 읽더라도 비즈니스 릴리즈를 위해 기본값을 세팅하고 진행하거나 custom 예외 처리
+            scanImage.setWidth(1920);
+            scanImage.setHeight(1080);
+        }
         ScanImage savedImage = scanImageRepository.save(scanImage);
 
         return ScanConverter.toScanImageUploadResponseDTO(savedImage);
@@ -90,14 +101,26 @@ public class ScanImageService {
                 imageUrl
         );
 
-        try(InputStream is = file.getInputStream()){
+        try (InputStream is = file.getInputStream()) {
             BufferedImage bufferedImage = ImageIO.read(is);
-            int width = bufferedImage.getWidth();
-            int height = bufferedImage.getHeight();
-            scanImage.setWidth(width);
-            scanImage.setHeight(height);
+
+            if (bufferedImage != null) {
+                int width = bufferedImage.getWidth();
+                int height = bufferedImage.getHeight();
+                scanImage.setWidth(width);
+                scanImage.setHeight(height);
+                log.info("[IMAGE_METADATA] 가로: {}, 세로: {} 정밀 확보 성공", width, height);
+            } else {
+                // 이미지 스트림이 오염되었거나 미지원 포맷일 때 기본 해상도로 Fallback 처리
+                log.warn("[IMAGE_WARN] ImageIO 파싱 실패(Null). 기본 해상도(1920x1080)로 대체합니다. 파일명: {}", file.getOriginalFilename());
+                scanImage.setWidth(1920);
+                scanImage.setHeight(1080);
+            }
         } catch (IOException e) {
-            throw new RuntimeException(e);
+            log.error("이미지 스트림 리딩 중 IO 장애 발생: {}", e.getMessage());
+            // 크기를 못 읽더라도 비즈니스 릴리즈를 위해 기본값을 세팅하고 진행하거나 custom 예외 처리
+            scanImage.setWidth(1920);
+            scanImage.setHeight(1080);
         }
 
         // 4. DB 저장
