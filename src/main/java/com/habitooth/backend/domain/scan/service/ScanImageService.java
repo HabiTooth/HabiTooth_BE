@@ -24,6 +24,9 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 
 @Service
 @RequiredArgsConstructor
@@ -167,5 +170,16 @@ public class ScanImageService {
     public String getImageFilename(Long scanImageId) {
         ScanImage scanImage = getScanImage(scanImageId);
         return imageStorage.getFilename(scanImage.getImageUrl());
+    }
+
+    public void deleteFile(String imageUrl) {
+        try{
+            Resource resource = imageStorage.loadAsResource(imageUrl);
+            Path path = Paths.get(resource.getURI());
+            Files.deleteIfExists(path);
+            log.info("Deleted file: {}", path);
+        }catch (Exception e) {
+            log.error("Failed to delete file: {}", imageUrl, e);
+        }
     }
 }

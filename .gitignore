@@ -52,3 +52,7 @@ CLAUDE.md
 
 ### UI
 /ui/
+
+### Log
+logs/
+*.log
