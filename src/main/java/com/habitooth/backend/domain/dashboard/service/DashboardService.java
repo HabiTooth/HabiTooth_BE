@@ -117,7 +117,7 @@ public class DashboardService {
             RiskLevel maxRisk = issues.stream()
                     .map(AnalysisDetectedIssue::getRiskLevel)
                     .max((a, b) -> a.ordinal() - b.ordinal())
-                    .orElse(RiskLevel.NORMAL);
+                    .orElse(RiskLevel.VERY_LOW);
 
             categories.add(RiskCategorySummary.builder()
                     .lesionType(lesionType)
@@ -152,6 +152,6 @@ public class DashboardService {
                 .filter(i -> i.getLesionType() == lesionType)
                 .map(AnalysisDetectedIssue::getRiskLevel)
                 .max((a, b) -> a.ordinal() - b.ordinal())
-                .orElse(RiskLevel.NORMAL);
+                .orElse(RiskLevel.VERY_LOW);
     }
 }
