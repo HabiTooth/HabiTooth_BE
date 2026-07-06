@@ -9,6 +9,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 
 @Getter
@@ -39,6 +41,9 @@ public class ScanSession extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
     private ScanSessionStatus status;
+
+    @OneToMany(mappedBy = "scanSession", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<ScanImage> images = new ArrayList<>();
 
     @Column(name = "started_at", nullable = false)
     private LocalDateTime startedAt;

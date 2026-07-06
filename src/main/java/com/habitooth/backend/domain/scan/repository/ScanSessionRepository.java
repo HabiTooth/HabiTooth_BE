@@ -24,4 +24,6 @@ public interface ScanSessionRepository extends JpaRepository<ScanSession, Long> 
     @Modifying
     @Query("UPDATE ScanSession s SET s.deletedAt = :now WHERE s.userId = :userId AND s.deletedAt IS NULL")
     void softDeleteAllByUserId(@Param("userId") Long userId, @Param("now") LocalDateTime now);
+
+    List<ScanSession> findAllByStatusInAndCreatedAtBefore(List<ScanSessionStatus> statuses, LocalDateTime threshold);
 }
