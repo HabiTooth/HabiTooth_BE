@@ -84,8 +84,12 @@ public class ToothAggregationService {
      * 치석 및 치태의 최대 신뢰도를 기반으로 종합 위험도를 평가합니다.
      */
     private RiskLevel evaluateRisk(double calculusConf, double plaqueConf) {
-        if (calculusConf >= 0.75 || plaqueConf >= 0.8) return RiskLevel.DANGER;
-        if (calculusConf > 0.0 || plaqueConf >= 0.4) return RiskLevel.CAUTION;
-        return RiskLevel.NORMAL;
+        double maxConf = Math.max(calculusConf, plaqueConf);
+
+        if (maxConf >= 0.9) return RiskLevel.CRITICAL;
+        if (maxConf >= 0.75) return RiskLevel.HIGH;
+        if (maxConf >= 0.5) return RiskLevel.MEDIUM;
+        if (maxConf >= 0.25) return RiskLevel.LOW;
+        return RiskLevel.VERY_LOW;
     }
 }

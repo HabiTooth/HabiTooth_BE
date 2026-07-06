@@ -321,17 +321,22 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
 
     private RiskLevel convertRiskLevel(Double confidence) {
         if (confidence == null) {
-            return RiskLevel.NORMAL;
+            return RiskLevel.VERY_LOW;
         }
 
-        if (confidence >= 0.8) {
-            return RiskLevel.DANGER; }
-
+        if (confidence >= 0.9) {
+            return RiskLevel.CRITICAL;
+        }
+        if (confidence >= 0.75) {
+            return RiskLevel.HIGH;
+        }
         if (confidence >= 0.5) {
-            return RiskLevel.CAUTION;
+            return RiskLevel.MEDIUM;
         }
-
-        return RiskLevel.NORMAL;
+        if (confidence >= 0.25) {
+            return RiskLevel.LOW;
+        }
+        return RiskLevel.VERY_LOW;
     }
 
 
