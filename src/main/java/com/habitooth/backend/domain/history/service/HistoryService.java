@@ -56,6 +56,7 @@ public class HistoryService {
 
         return HistoryTodayResponse.builder()
                 .date(current.getStartedAt().toLocalDate())
+                .time(current.getStartedAt().toLocalTime())
                 .score(currentScore)
                 .riskLevel(riskLevel)
                 .scoreDiff(scoreDiff)
