@@ -1,5 +1,8 @@
 package com.habitooth.backend.domain.history.controller;
 
+import com.habitooth.backend.domain.history.dto.HistoryPeriodFilter;
+import com.habitooth.backend.domain.history.dto.HistoryScoreFilter;
+import com.habitooth.backend.domain.history.dto.response.HistoryListResponse;
 import com.habitooth.backend.domain.history.dto.response.HistoryRecordItem;
 import com.habitooth.backend.domain.history.dto.response.HistoryScoreTrendItem;
 import com.habitooth.backend.domain.history.dto.response.HistoryTodayResponse;
@@ -39,5 +42,17 @@ public class HistoryController {
     @GetMapping("/compare")
     public ApiResponse<List<HistoryRecordItem>> getRecords(@RequestParam Long userId) {
         return ApiResponse.success(historyService.getRecords(userId));
+    }
+
+    @Operation(summary = "기록 이력 전체 목록 조회", description = "기간(1/3/6개월), 점수 구간 필터와 15건 단위 페이지네이션을 적용한 전체 기록 리스트를 반환합니다.")
+    @GetMapping("/list")
+    public ApiResponse<HistoryListResponse> getList(
+            @RequestParam Long userId,
+            @RequestParam(defaultValue = "ALL") HistoryPeriodFilter period,
+            @RequestParam(defaultValue = "ALL") HistoryScoreFilter scoreFilter,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "15") int size
+    ) {
+        return ApiResponse.success(historyService.getList(userId, period, scoreFilter, page, size));
     }
 }

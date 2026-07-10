@@ -6,7 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 @Schema(description = "디바이스 등록 요청")
 public record DeviceRegisterRequest(
 
-        @Schema(description = "디바이스 시리얼 번호", example = "ESP32S3-A1B2C3D4")
+//        @Schema(description = "디바이스 시리얼 번호", example = "ESP32S3-A1B2C3D4")
         @NotBlank(message = "시리얼 번호는 필수입니다.")
         String serialNumber,
 
