@@ -2,6 +2,8 @@ package com.habitooth.backend.domain.report.controller;
 
 import com.habitooth.backend.domain.ai.dto.response.MeshCoordinateResponse;
 import com.habitooth.backend.domain.ai.service.AiAnalysisService;
+import com.habitooth.backend.domain.llm.dto.response.LlmReportResponse;
+import com.habitooth.backend.domain.llm.service.LlmReportService;
 import com.habitooth.backend.domain.report.dto.response.SingleImageReportResponse;
 import com.habitooth.backend.domain.report.service.ReportService;
 import com.habitooth.backend.domain.scan.dto.response.SessionReportResponse;
@@ -22,6 +24,7 @@ public class ReportController {
 
     private final ReportService reportService;
     private final AiAnalysisService aiAnalysisService;
+    private final LlmReportService llmReportService;
 
     @GetMapping("/scan-images/{scanImageId}")
     @Operation(
@@ -60,6 +63,17 @@ public class ReportController {
     @GetMapping("/scan-sessions/{sessionId}/simple")
     public ApiResponse<SessionReportResponse> getSessionReport(@PathVariable Long sessionId) {
         SessionReportResponse response = reportService.getSessionSimpleReport(sessionId);
+        return ApiResponse.success(response);
+    }
+
+    @Operation(
+            summary = "세션 LLM 구강 관리 리포트 생성",
+            description = "세션에서 검출된 이슈(치석/치태 + 치아번호 + 위험도)를 기반으로 EEVE LLM 서버(:8001)를 호출해 " +
+                    "riskDetail/management 리포트를 생성하고 저장합니다. LLM 응답이 수 분 걸릴 수 있습니다."
+    )
+    @PostMapping("/scan-sessions/{sessionId}/llm-report")
+    public ApiResponse<LlmReportResponse> generateLlmReport(@PathVariable Long sessionId) {
+        LlmReportResponse response = llmReportService.generateSessionLlmReport(sessionId);
         return ApiResponse.success(response);
     }
 
