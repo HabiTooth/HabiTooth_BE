@@ -65,7 +65,13 @@ public enum ErrorCode {
     FILE_SAVE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "IMAGE5002", "파일 저장 중 오류가 발생했습니다."),
 
     // Session Analyze
-    ANALYZE_SESSION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "AI5020", "세션 단위 분석 실행 중 오류가 발생했습니다.");
+    ANALYZE_SESSION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "AI5020", "세션 단위 분석 실행 중 오류가 발생했습니다."),
+
+    // LLM Report
+    LLM_SERVER_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "LLM5001", "LLM 서버에 연결할 수 없습니다."),
+    LLM_SERVER_RESPONSE_ERROR(HttpStatus.BAD_GATEWAY, "LLM5002", "LLM 서버 응답 처리 중 오류가 발생했습니다."),
+    LLM_REPORT_GENERATION_FAILED(HttpStatus.BAD_GATEWAY, "LLM5003", "LLM 리포트 생성에 실패했습니다."),
+    LLM_REPORT_RESULT_EMPTY(HttpStatus.BAD_GATEWAY, "LLM5004", "LLM 리포트 결과가 비어 있습니다.");
     ;
 
     private final HttpStatus status;
