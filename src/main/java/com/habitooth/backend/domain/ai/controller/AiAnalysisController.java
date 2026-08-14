@@ -3,12 +3,14 @@ package com.habitooth.backend.domain.ai.controller;
 import com.habitooth.backend.domain.ai.dto.request.AiAnalyzeRequest;
 import com.habitooth.backend.domain.ai.dto.response.*;
 import com.habitooth.backend.domain.ai.service.AiAnalysisService;
+import com.habitooth.backend.domain.user.security.CustomUserDetails;
 import com.habitooth.backend.global.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -27,9 +29,13 @@ public class AiAnalysisController {
     )
     @PostMapping("/analyze")
     public ApiResponse<AiAnalyzeResponse> analyze(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
             @Valid @RequestBody AiAnalyzeRequest request
     ) {
-        AiAnalyzeResponse response = aiAnalysisService.analyzeSingleImage(request);
+        AiAnalyzeResponse response = aiAnalysisService.analyzeSingleImage(
+            userDetails.getUserId(),
+            request
+        );
         return ApiResponse.success(response);
     }
 

@@ -20,10 +20,10 @@ public class AnalysisResultService {
     private final ScanImageService scanImageService;
 
     @Transactional
-    public AnalysisResult save(Long scanImageId, AiAnalyzeResponse response) {
+    public AnalysisResult save(Long userId, Long scanImageId, AiAnalyzeResponse response) {
         validateResponse(response);
 
-        ScanImage scanImage = scanImageService.getScanImage(scanImageId);
+        ScanImage scanImage = scanImageService.getScanImage(userId, scanImageId);
 
         AnalysisResult analysisResult = AiAnalysisConverter.toAnalysisResult(
                 scanImage,

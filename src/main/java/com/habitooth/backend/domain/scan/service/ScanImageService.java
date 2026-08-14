@@ -145,15 +145,23 @@ public class ScanImageService {
     }
 
     @Transactional(readOnly = true)
-    public ScanImage getScanImage(Long scanImageId) {
-        return scanImageRepository.findById(scanImageId)
+    public ScanImage getScanImage(Long userId, Long scanImageId) {
+        ScanImage scanImage = scanImageRepository.findById(scanImageId)
                 .orElseThrow(() -> new AiAnalysisHandler(ErrorCode.SCAN_IMAGE_NOT_FOUND));
+
+        if (!scanImage.getScanSession().getUserId().equals(userId)) {
+
+            throw new AiAnalysisHandler(ErrorCode.FORBIDDEN);
+        }
+        return scanImage;
     }
 
     @Transactional(readOnly = true)
-    public Resource getImageResource(Long scanImageId) {
-        ScanImage scanImage = getScanImage(scanImageId);
+    public Resource getImageResource(Long userId, Long scanImageId) {
+        ScanImage scanImage = getScanImage(userId, scanImageId);
         Resource resource = imageStorage.loadAsResource(scanImage.getImageUrl());
+
+
 
         if(!resource.exists()){
             throw new AiAnalysisHandler(ErrorCode.SCAN_IMAGE_FILE_NOT_FOUND);
@@ -167,8 +175,8 @@ public class ScanImageService {
     }
 
     @Transactional(readOnly = true)
-    public String getImageFilename(Long scanImageId) {
-        ScanImage scanImage = getScanImage(scanImageId);
+    public String getImageFilename(Long userId, Long scanImageId) {
+        ScanImage scanImage = getScanImage(userId, scanImageId);
         return imageStorage.getFilename(scanImage.getImageUrl());
     }
 

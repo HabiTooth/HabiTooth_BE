@@ -4,15 +4,14 @@ import com.habitooth.backend.domain.ai.dto.response.AiAnalyzeResponse;
 import com.habitooth.backend.domain.ai.dto.response.SessionAnalyzeResponse;
 import com.habitooth.backend.domain.ai.service.AiAnalysisService;
 import com.habitooth.backend.domain.common.type.LesionType;
-import com.habitooth.backend.domain.report.service.ReportService;
 import com.habitooth.backend.domain.scan.converter.ScanConverter;
 import com.habitooth.backend.domain.scan.dto.request.ScanImageUploadRequestForSession;
-import com.habitooth.backend.domain.scan.dto.request.ScanSessionCreateRequest;
 import com.habitooth.backend.domain.scan.dto.response.ScanImageUploadResponse;
 import com.habitooth.backend.domain.scan.dto.response.MeshCoordinateResponse;
 import com.habitooth.backend.domain.scan.entity.ScanImage;
 import com.habitooth.backend.domain.scan.service.ScanImageService;
 import com.habitooth.backend.domain.scan.service.ScanSessionService;
+import com.habitooth.backend.domain.user.security.CustomUserDetails;
 import com.habitooth.backend.global.annotation.SwaggerBody;
 import com.habitooth.backend.global.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -21,6 +20,7 @@ import io.swagger.v3.oas.annotations.media.Encoding;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import java.util.List;
@@ -38,15 +38,17 @@ public class ScanSessionController {
     @Operation(summary = "촬영 세션 생성")
     @PostMapping
     public ApiResponse<Long> createSession(
-            @RequestBody ScanSessionCreateRequest request
+        @AuthenticationPrincipal CustomUserDetails userDetails,
+        @RequestParam Long deviceId
     ) {
         Long sessionId = scanSessionService.createSession(
-                request.getUserId(),
-                request.getDeviceId()
+                userDetails.getUserId(),
+                deviceId
         );
 
         return ApiResponse.success(sessionId);
     }
+
     @SwaggerBody(content = @Content(encoding = @Encoding(name = "metadata", contentType = MediaType.APPLICATION_JSON_VALUE)))
     @PostMapping(value = "/{sessionId}/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ApiResponse<ScanImageUploadResponse> uploadImageToSession(
@@ -61,12 +63,13 @@ public class ScanSessionController {
     @Operation(summary = "세션 단위 AI 분석 실행", description = "쿼리 파라미터 target(PLAQUE 또는 CALCULUS)이 없으면 전체 분석을, 있으면 해당 병변만 분석합니다.")
     @PostMapping("/{sessionId}/analyze")
     public ApiResponse<SessionAnalyzeResponse> analyzeSession(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long sessionId,
             @RequestParam(required = false) LesionType target
     ) {
 
         // 1. 서비스 레이어로부터 각 이미지별 분석 결과 리스트를 수신
-        List<AiAnalyzeResponse> analyzeResults = aiAnalysisService.analyzeSession(sessionId, target);
+        List<AiAnalyzeResponse> analyzeResults = aiAnalysisService.analyzeSession(userDetails.getUserId(), sessionId, target);
 
         // 2. 컨트롤러 반환 타입인 SessionAnalyzeResponse 객체로 래핑
         SessionAnalyzeResponse response = new SessionAnalyzeResponse(sessionId, analyzeResults);

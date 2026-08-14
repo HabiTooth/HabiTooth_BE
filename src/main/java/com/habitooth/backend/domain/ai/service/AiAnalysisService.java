@@ -45,14 +45,14 @@ public class AiAnalysisService {
     private final AnalysisDetectedIssueRepository analysisDetectedIssueRepository;
     private final AnalysisResultRepository analysisResultRepository;
 
-    public AiAnalyzeResponse analyzeSingleImage(AiAnalyzeRequest request) {
+    public AiAnalyzeResponse analyzeSingleImage(Long userId, AiAnalyzeRequest request) {
         Long scanImageId = request.getScanImageId();
 
         try {
             // 1) 이미지 리소스 가져오기
 //            log.info("Fetching image resource for scanImageId={}", scanImageId);
-            Resource imageResource = scanImageService.getImageResource(scanImageId);
-            String filename = scanImageService.getImageFilename(scanImageId);
+            Resource imageResource = scanImageService.getImageResource(userId, scanImageId);
+            String filename = scanImageService.getImageFilename(userId, scanImageId);
 //            log.info("Image filename: {}", filename);
 
             // 2) FastAPI 호출
@@ -69,7 +69,7 @@ public class AiAnalysisService {
 //            log.info("AI Response received: {}", response);
 
             // 3) DB 저장
-            analysisResultService.save(scanImageId, response);
+            analysisResultService.save(userId, scanImageId, response);
 //            log.info("AnalysisResult saved for scanImageId={}", scanImageId);
 
             return response;
@@ -86,7 +86,7 @@ public class AiAnalysisService {
      * @param target 필터링할 병변 타입 (null 일 경우 전체 분석 진행)
      */
     @Transactional
-    public List<AiAnalyzeResponse> analyzeSession(Long sessionId, LesionType target) {
+    public List<AiAnalyzeResponse> analyzeSession(Long userId, Long sessionId, LesionType target) {
         // 1. 세션 존재 여부 확인 및 상태 갱신
         ScanSession session = scanSessionRepository.findById(sessionId)
                 .orElseThrow(() -> new ScanHandler(ErrorCode.SESSION_NOT_FOUND));
@@ -102,8 +102,8 @@ public class AiAnalysisService {
 
         for (ScanImage image : scanImages) {
             try {
-                Resource imageResource = scanImageService.getImageResource(image.getId());
-                String filename = scanImageService.getImageFilename(image.getId());
+                Resource imageResource = scanImageService.getImageResource(userId, image.getId());
+                String filename = scanImageService.getImageFilename(userId, image.getId());
 
                 // FastAPI 추론 호출
                 AiAnalyzeResponse analyzeResponse = aiAnalysisClient.analyze(
