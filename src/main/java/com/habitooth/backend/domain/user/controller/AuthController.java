@@ -4,11 +4,14 @@ import com.habitooth.backend.domain.user.dto.request.SocialLoginRequest;
 import com.habitooth.backend.domain.user.dto.request.LoginRequest;
 import com.habitooth.backend.domain.user.dto.request.SignUpRequest;
 import com.habitooth.backend.domain.user.dto.response.LoginResponse;
+import com.habitooth.backend.domain.user.security.CustomUserDetails;
 import com.habitooth.backend.domain.user.service.AuthService;
 import com.habitooth.backend.global.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -38,5 +41,16 @@ public class AuthController {
     public ApiResponse<LoginResponse> socialLogin(@RequestBody SocialLoginRequest request) {
         LoginResponse response = authService.socialLogin(request);
         return ApiResponse.success(response);
+    }
+
+    @PostMapping("/logout")
+    @SecurityRequirement(name = "bearerAuth")
+    @Operation(
+            summary = "로그아웃 API",
+            description = "서버는 Access Token을 무효화하지 않습니다. 클라이언트에서 저장된 Access Token을 직접 삭제해야 로그아웃이 완료됩니다."
+    )
+    public ApiResponse<String> logout(@AuthenticationPrincipal CustomUserDetails userDetails) {
+        authService.logout(userDetails.getUserId());
+        return ApiResponse.success("로그아웃되었습니다.");
     }
 }
