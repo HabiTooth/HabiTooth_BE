@@ -6,6 +6,8 @@ import com.habitooth.backend.domain.ai.dto.fastapi.FastApiDetectedIssue;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiPoint;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiReportResponse;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiTaskInitResponse;
+import com.habitooth.backend.domain.ai.dto.fastapi.FastApiTaskResult;
+import com.habitooth.backend.domain.ai.dto.fastapi.FastApiTaskResultResponse;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiToothArea;
 import com.habitooth.backend.domain.ai.dto.response.AiAnalyzeResponse;
 import com.habitooth.backend.domain.ai.dto.response.DetectedIssueResult;
@@ -59,22 +61,55 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
     ) {
         String taskId = initializeTask();
 
+        // 1. 이미지 전처리
         preprocess(taskId, imageResource, filename, viewType);
 
+        // 2. 치아 영역 및 FDI 번호 검출
         predictToothArea(taskId);
 
+        // 3. 치석 분석
         if (lightType == LightType.WHITE_LIGHT) {
             predictCalculus(taskId, lightType);
         }
 
+        // 4. 최종 리포트 생성
         FastApiReportResponse reportResponse = generateReport(taskId);
 
+        // 5. polygon 등 상세 분석 결과 조회
+        FastApiTaskResultResponse taskResultResponse = getTaskResult(taskId);
+
+        // 6. Spring 응답 DTO로 변환
         return convertToAnalyzeResponse(
                 scanImageId,
                 taskId,
                 viewType,
+                taskResultResponse,
                 reportResponse
         );
+    }
+
+    private FastApiTaskResultResponse getTaskResult(String taskId) {
+
+        FastApiTaskResultResponse response = callFastApi(
+                () -> aiWebClient.get()
+                        .uri(uriBuilder -> uriBuilder
+                                .path("/api/ai/task/{taskId}/result")
+                                .build(taskId))
+                        .retrieve()
+                        .bodyToMono(FastApiTaskResultResponse.class)
+                        .block(),
+                ErrorCode.AI_RESULT_FETCH_FAILED
+        );
+
+        if (response == null || !Boolean.TRUE.equals(response.getIsSuccess())) {
+            throw new AiAnalysisHandler(ErrorCode.AI_RESULT_FETCH_FAILED);
+        }
+
+        if (response.getResult() == null) {
+            throw new AiAnalysisHandler(ErrorCode.AI_REPORT_RESULT_EMPTY);
+        }
+
+        return response;
     }
 
     private String initializeTask() {
@@ -223,30 +258,33 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
             Long scanImageId,
             String taskId,
             ViewType viewType,
+            FastApiTaskResultResponse taskResultResponse,
             FastApiReportResponse reportResponse
     ) {
 
-        if(reportResponse.getResult() == null) {
+         if (taskResultResponse == null
+                || taskResultResponse.getResult() == null) {
             throw new AiAnalysisHandler(ErrorCode.AI_REPORT_RESULT_EMPTY);
         }
 
-        if(reportResponse.getResult().getToothArea() == null
-                || reportResponse.getResult().getToothArea().isEmpty()) {
+        FastApiTaskResult taskResult = taskResultResponse.getResult();
+
+        if (taskResult.getToothArea() == null
+                || taskResult.getToothArea().isEmpty()) {
             throw new AiAnalysisHandler(ErrorCode.AI_TOOTH_AREA_EMPTY);
         }
 
-        List<ToothAreaResult> teeth = reportResponse.getResult().getToothArea().stream()
+        List<ToothAreaResult> teeth = taskResult.getToothArea().stream()
                 .map(this::convertToothArea)
                 .toList();
 
-        List<DetectedIssueResult> issues = safeDetectedIssues(reportResponse).stream()
-                .filter(this::isValidIssue)
-                .map(this::convertDetectedIssue)
-                .toList();
+        List<DetectedIssueResult> issues =
+                taskResult.getDetectedIssues() == null
+                        ? List.of()
+                        : taskResult.getDetectedIssues().stream()
+                                .map(this::convertDetectedIssue)
+                                .toList();
 
-        // recommendation/totalScore 는 FastAPI 가 '필터 이전 전체' 기준으로 만든 값이라
-        // confidence 필터를 거친 issues 와 개수가 어긋난다. 화면에 노출되는 issues 와
-        // 일치시키기 위해 필터링된 집합 기준으로 Spring 에서 재생성한다.
         return AiAnalyzeResponse.builder()
                 .scanImageId(scanImageId)
                 .taskId(taskId)
@@ -254,8 +292,7 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
                 .status("COMPLETED")
                 .teeth(teeth)
                 .issues(issues)
-                .totalScore(resolveTotalScore(issues))
-                .recommendation(buildRecommendation(issues))
+                .totalScore(reportResponse.getResult().getTotalScore())
                 .build();
     }
 

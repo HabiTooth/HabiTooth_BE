@@ -61,7 +61,7 @@ public class ScanSessionService {
         scanImageRepository.save(image);
     }
     @Transactional
-    public SessionAnalyzeResponse analyzeSession(Long sessionId, LesionType target) {
+    public SessionAnalyzeResponse analyzeSession(Long userId, Long sessionId, LesionType target) {
 
         ScanSession session = scanSessionRepository.findById(sessionId)
                 .orElseThrow(()-> new ScanHandler(ErrorCode.SESSION_NOT_FOUND));
@@ -85,7 +85,7 @@ public class ScanSessionService {
         for(ScanImage image : images) {
             // 1. AI 분석 (single image 재사용)
             log.info(image.getId().toString() + " , " + image.getLightType().toString());
-            AiAnalyzeResponse aiResponse = aiAnalysisService.analyzeSingleImage(toRequest(image));
+            AiAnalyzeResponse aiResponse = aiAnalysisService.analyzeSingleImage(userId, toRequest(image));
 
             log.info(aiResponse.toString());
 
