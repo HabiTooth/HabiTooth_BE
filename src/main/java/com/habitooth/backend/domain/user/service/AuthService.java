@@ -60,7 +60,7 @@ public class AuthService {
         }
 
         // 검증 성공 시 JWT 토큰 발급
-        String accessToken = jwtTokenProvider.createToken(user.getEmail());
+        String accessToken = jwtTokenProvider.createToken(user.getId(), user.getEmail());
 
         return AuthConverter.toLoginResponse(accessToken);
     }
@@ -87,7 +87,7 @@ public class AuthService {
         User user = userRepository.findByEmail(userInfo.get("email"))
                 .orElseGet(() -> userRepository.save(OAuthConverter.toUser(userInfo, provider)));
 
-        String accessToken = jwtTokenProvider.createToken(user.getEmail());
+        String accessToken = jwtTokenProvider.createToken(user.getId(), user.getEmail());
         return AuthConverter.toLoginResponse(accessToken);
     }
 }

@@ -6,11 +6,14 @@ import com.habitooth.backend.domain.mypage.dto.request.ProfileUpdateRequest;
 import com.habitooth.backend.domain.mypage.dto.response.NotificationSettingResponse;
 import com.habitooth.backend.domain.mypage.dto.response.ProfileResponse;
 import com.habitooth.backend.domain.mypage.service.MypageService;
+import com.habitooth.backend.domain.user.security.CustomUserDetails;
 import com.habitooth.backend.global.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -19,6 +22,7 @@ import java.util.List;
 @RequestMapping("/api/user")
 @RequiredArgsConstructor
 @Tag(name = "Mypage API", description = "마이페이지 API")
+@SecurityRequirement(name = "bearerAuth")
 public class MypageController {
 
     private final MypageService mypageService;
@@ -26,51 +30,51 @@ public class MypageController {
     @Operation(summary = "회원 정보 조회", description = "현재 프로필 정보를 반환합니다.")
     @GetMapping("/profile")
     public ApiResponse<ProfileResponse> getProfile(
-            @RequestParam Long userId
+            @AuthenticationPrincipal CustomUserDetails userDetails
     ) {
-        return ApiResponse.success(mypageService.getProfile(userId));
+        return ApiResponse.success(mypageService.getProfile(userDetails.getUserId()));
     }
 
     @Operation(summary = "회원 정보 수정", description = "이름, 생년월일을 수정합니다.")
     @PatchMapping("/profile")
     public ApiResponse<ProfileResponse> updateProfile(
-            @RequestParam Long userId,
+            @AuthenticationPrincipal CustomUserDetails userDetails,
             @Valid @RequestBody ProfileUpdateRequest request
     ) {
-        return ApiResponse.success(mypageService.updateProfile(userId, request));
+        return ApiResponse.success(mypageService.updateProfile(userDetails.getUserId(), request));
     }
 
     @Operation(summary = "디바이스 연결 상태 조회", description = "사용자에게 등록된 디바이스의 연결 상태를 반환합니다.")
     @GetMapping("/status")
     public ApiResponse<List<DeviceStatusResponse>> getDeviceStatus(
-            @RequestParam Long userId
+            @AuthenticationPrincipal CustomUserDetails userDetails
     ) {
-        return ApiResponse.success(mypageService.getDeviceStatus(userId));
+        return ApiResponse.success(mypageService.getDeviceStatus(userDetails.getUserId()));
     }
 
     @Operation(summary = "알림 설정 조회", description = "현재 알림 설정을 반환합니다.")
     @GetMapping("/notification")
     public ApiResponse<NotificationSettingResponse> getNotification(
-            @RequestParam Long userId
+            @AuthenticationPrincipal CustomUserDetails userDetails
     ) {
-        return ApiResponse.success(mypageService.getNotification(userId));
+        return ApiResponse.success(mypageService.getNotification(userDetails.getUserId()));
     }
 
     @Operation(summary = "알림 설정 변경", description = "푸시 알림 및 리포트 알림 수신 여부를 변경합니다.")
     @PatchMapping("/notification")
     public ApiResponse<NotificationSettingResponse> updateNotification(
-            @RequestParam Long userId,
+            @AuthenticationPrincipal CustomUserDetails userDetails,
             @RequestBody NotificationUpdateRequest request
     ) {
-        return ApiResponse.success(mypageService.updateNotification(userId, request));
+        return ApiResponse.success(mypageService.updateNotification(userDetails.getUserId(), request));
     }
 
     @Operation(summary = "사용자 기록 삭제", description = "사용자의 모든 스캔 세션을 소프트 딜리트합니다.")
     @DeleteMapping("/data")
     public ApiResponse<Void> deleteUserData(
-            @RequestParam Long userId
+            @AuthenticationPrincipal CustomUserDetails userDetails
     ) {
-        mypageService.deleteUserData(userId);
+        mypageService.deleteUserData(userDetails.getUserId());
         return ApiResponse.success(null);
     }
 }

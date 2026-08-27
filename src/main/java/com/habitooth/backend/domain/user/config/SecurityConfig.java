@@ -1,6 +1,5 @@
 package com.habitooth.backend.domain.user.config;
 
-import com.habitooth.backend.domain.user.service.CustomUserDetailsService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,7 +16,6 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
 
     private final JwtTokenProvider jwtTokenProvider;
-    private final CustomUserDetailsService customUserDetailsService;
 
     // 비밀번호 암호화에 사용할 빈 등록
     @Bean
@@ -45,7 +43,7 @@ public class SecurityConfig {
                 )
                 // 개발 단계 중에선 전체 허용
                .addFilterBefore(
-                       new JwtAuthenticationFilter(jwtTokenProvider, customUserDetailsService),
+                       new JwtAuthenticationFilter(jwtTokenProvider),
                        UsernamePasswordAuthenticationFilter.class   // 필터 등록
                );
 

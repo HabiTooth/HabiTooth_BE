@@ -17,6 +17,7 @@ import com.habitooth.backend.domain.llm.repository.LlmReportRepository;
 import com.habitooth.backend.domain.scan.entity.ScanSession;
 import com.habitooth.backend.domain.scan.repository.ScanSessionRepository;
 import com.habitooth.backend.global.error.ErrorCode;
+import com.habitooth.backend.global.error.handler.AiAnalysisHandler;
 import com.habitooth.backend.global.error.handler.ScanHandler;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -38,9 +39,12 @@ public class LlmReportService {
     private final ObjectMapper objectMapper;
 
     @Transactional
-    public LlmReportResponse generateSessionLlmReport(Long sessionId) {
+    public LlmReportResponse generateSessionLlmReport(Long userId, Long sessionId) {
         ScanSession session = scanSessionRepository.findById(sessionId)
                 .orElseThrow(() -> new ScanHandler(ErrorCode.SESSION_NOT_FOUND));
+        if (!session.getUserId().equals(userId)) {
+            throw new AiAnalysisHandler(ErrorCode.FORBIDDEN);
+        }
 
         List<LlmIssueInput> issues = toLlmIssues(
                 analysisDetectedIssueRepository.findAllBySessionId(sessionId)
