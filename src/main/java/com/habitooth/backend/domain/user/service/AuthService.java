@@ -17,10 +17,12 @@ import com.habitooth.backend.global.error.CustomException;
 import com.habitooth.backend.global.error.ErrorCode;
 import com.habitooth.backend.domain.user.converter.OAuthConverter;
 import com.habitooth.backend.domain.user.entity.SocialProvider;
+import lombok.extern.slf4j.Slf4j;
 
 import java.util.Map;
 
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthService {
@@ -89,5 +91,10 @@ public class AuthService {
 
         String accessToken = jwtTokenProvider.createToken(user.getId(), user.getEmail());
         return AuthConverter.toLoginResponse(accessToken);
+    }
+
+    // 서버는 토큰을 무효화하지 않음(클라이언트 측 폐기 방식) — 로그아웃 시각만 기록
+    public void logout(Long userId) {
+        log.info("[LOGOUT] userId={} 로그아웃", userId);
     }
 }
