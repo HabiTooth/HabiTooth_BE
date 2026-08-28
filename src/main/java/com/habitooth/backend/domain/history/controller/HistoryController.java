@@ -7,10 +7,13 @@ import com.habitooth.backend.domain.history.dto.response.HistoryRecordItem;
 import com.habitooth.backend.domain.history.dto.response.HistoryScoreTrendItem;
 import com.habitooth.backend.domain.history.dto.response.HistoryTodayResponse;
 import com.habitooth.backend.domain.history.service.HistoryService;
+import com.habitooth.backend.domain.user.security.CustomUserDetails;
 import com.habitooth.backend.global.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -22,37 +25,38 @@ import java.util.List;
 @RequestMapping("/api/history")
 @RequiredArgsConstructor
 @Tag(name = "History API", description = "기록 페이지 API")
+@SecurityRequirement(name = "bearerAuth")
 public class HistoryController {
 
     private final HistoryService historyService;
 
     @Operation(summary = "최근 분석 결과 조회", description = "가장 최근 완료 세션의 점수, 위험도, 이전 대비 점수 등락을 반환합니다.")
     @GetMapping("/today")
-    public ApiResponse<HistoryTodayResponse> getToday(@RequestParam Long userId) {
-        return ApiResponse.success(historyService.getToday(userId));
+    public ApiResponse<HistoryTodayResponse> getToday(@AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ApiResponse.success(historyService.getToday(userDetails.getUserId()));
     }
 
     @Operation(summary = "점수 변화 추이 조회", description = "최근 완료 세션 최대 4개의 점수를 시간순으로 반환합니다.")
     @GetMapping("/graph")
-    public ApiResponse<List<HistoryScoreTrendItem>> getScoreTrend(@RequestParam Long userId) {
-        return ApiResponse.success(historyService.getScoreTrend(userId));
+    public ApiResponse<List<HistoryScoreTrendItem>> getScoreTrend(@AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ApiResponse.success(historyService.getScoreTrend(userDetails.getUserId()));
     }
 
     @Operation(summary = "지난 측정 기록 조회", description = "최근 완료 세션 최대 4개의 날짜, 시간, 점수, 위험도를 반환합니다.")
     @GetMapping("/compare")
-    public ApiResponse<List<HistoryRecordItem>> getRecords(@RequestParam Long userId) {
-        return ApiResponse.success(historyService.getRecords(userId));
+    public ApiResponse<List<HistoryRecordItem>> getRecords(@AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ApiResponse.success(historyService.getRecords(userDetails.getUserId()));
     }
 
     @Operation(summary = "기록 이력 전체 목록 조회", description = "기간(1/3/6개월), 점수 구간 필터와 15건 단위 페이지네이션을 적용한 전체 기록 리스트를 반환합니다.")
     @GetMapping("/list")
     public ApiResponse<HistoryListResponse> getList(
-            @RequestParam Long userId,
+            @AuthenticationPrincipal CustomUserDetails userDetails,
             @RequestParam(defaultValue = "ALL") HistoryPeriodFilter period,
             @RequestParam(defaultValue = "ALL") HistoryScoreFilter scoreFilter,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "15") int size
     ) {
-        return ApiResponse.success(historyService.getList(userId, period, scoreFilter, page, size));
+        return ApiResponse.success(historyService.getList(userDetails.getUserId(), period, scoreFilter, page, size));
     }
 }

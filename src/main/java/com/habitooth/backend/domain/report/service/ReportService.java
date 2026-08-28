@@ -11,6 +11,7 @@ import com.habitooth.backend.domain.report.dto.response.SingleImageReportRespons
 import com.habitooth.backend.domain.scan.dto.response.SessionReportResponse;
 import com.habitooth.backend.domain.scan.entity.ScanSession;
 import com.habitooth.backend.domain.scan.repository.ScanSessionRepository;
+import com.habitooth.backend.domain.scan.service.ScanImageService;
 import com.habitooth.backend.global.error.ErrorCode;
 import com.habitooth.backend.global.error.handler.AiAnalysisHandler;
 import com.habitooth.backend.global.error.handler.ScanHandler;
@@ -32,9 +33,13 @@ public class ReportService {
     private final ToothStatusRepository toothStatusRepository;
     private final AnalysisDetectedIssueRepository analysisDetectedIssueRepository;
     private final ToothAggregationService toothAggregationService;
+    private final ScanImageService scanImageService;
 
     @Transactional(readOnly = true)
-    public SingleImageReportResponse getLatestSingleImageReport(Long scanImageId) {
+    public SingleImageReportResponse getLatestSingleImageReport(Long userId, Long scanImageId) {
+        // 소유권 검증(요청 유저의 이미지가 맞는지) 후 진행
+        scanImageService.getScanImage(userId, scanImageId);
+
         AnalysisResult analysisResult = analysisResultRepository
                 .findTopByScanImageIdOrderByCreatedAtDesc(scanImageId)
                 .orElseThrow(() -> new AiAnalysisHandler(ErrorCode.ANALYSIS_RESULT_NOT_FOUND));
@@ -43,10 +48,13 @@ public class ReportService {
     }
 
     @Transactional
-    public SessionReportResponse getSessionSimpleReport(Long sessionId) {
-        // 1. 세션 존재 여부 확인
+    public SessionReportResponse getSessionSimpleReport(Long userId, Long sessionId) {
+        // 1. 세션 존재 여부 및 소유권 확인
         ScanSession session = scanSessionRepository.findById(sessionId)
                 .orElseThrow(() -> new ScanHandler(ErrorCode.SESSION_NOT_FOUND));
+        if (!session.getUserId().equals(userId)) {
+            throw new AiAnalysisHandler(ErrorCode.FORBIDDEN);
+        }
 
         // 2. 이미 집계 완료된 치아 상태(tooth_status)가 존재하는지 확인
         List<ToothStatus> toothStatuses = toothStatusRepository.findAllBySessionId(sessionId);
