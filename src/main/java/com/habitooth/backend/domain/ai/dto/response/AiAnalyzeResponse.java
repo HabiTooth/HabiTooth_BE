@@ -1,6 +1,6 @@
 package com.habitooth.backend.domain.ai.dto.response;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.habitooth.backend.domain.common.type.ViewType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
@@ -9,14 +9,21 @@ import lombok.Getter;
 import java.util.List;
 
 @Getter
-@Builder
-@Schema(description = "AI 분석 응답 DTO")
+@Builder(toBuilder = true)
+@Schema(description = "AI 분석 응답 DTO (이미지 1장 = 구역 1개)")
 public class AiAnalyzeResponse {
+
+    @Schema(description = "저장된 분석 결과의 DB ID", example = "42")
+    private Long analysisResultId;
 
     @Schema(description = "분석한 촬영 이미지 ID", example = "1")
     private Long scanImageId;
 
-    @Schema(description = "FastAPI 분석 task ID", example = "b6f4d2e2-8e71-4f9c-9f76-0c67e68a1b91")
+    /**
+     * Spring 내부 추적용.
+     * 프론트에는 FastAPI task ID를 노출할 필요가 없으므로 JSON에서 제외한다.
+     */
+    @JsonIgnore
     private String taskId;
 
     @Schema(description = "촬영 구역 타입", example = "UPPER_CENTER")
@@ -24,17 +31,52 @@ public class AiAnalyzeResponse {
 
     @Schema(description = "분석 상태", example = "COMPLETED")
     private String status;
-
-    @Schema(description = "치아 영역 세그멘테이션 결과 목록")
+    
+    /**
+     * 하위 호환용 내부 필드.
+     * polygon 기반 원시 치아 영역은 더 이상 프론트 응답에 노출하지 않는다.
+     */
+    @JsonIgnore
     private List<ToothAreaResult> teeth;
 
-    @Schema(description = "치석 또는 치태 탐지 결과 목록")
-    @JsonProperty("detectedIssues")
+
+    @JsonIgnore
     private List<DetectedIssueResult> issues;
 
-    @Schema(description = "임시 구강 건강 점수", example = "82")
+    @Deprecated
+    @JsonIgnore
     private Integer totalScore;
 
-    @Schema(description = "분석 기반 추천 문구", example = "치석 의심 부위가 일부 발견되었습니다. 구강 관리를 권장합니다.")
+    @Schema(
+            description = "구역 점수. 이미지 1장 = 구역 1개이며, 현재는 FastAPI report.totalScore 를 "
+                    + "그대로 사용한다. 점수를 산출하지 못하면 null",
+            example = "71.7",
+            nullable = true
+    )
+    private Double zoneScore;
+
+    @Schema(description = "구역 점수 유효 여부 (현재는 zoneScore != null 과 동일)", example = "true")
+    private Boolean zoneValid;
+
+    @Schema(description = "이 이미지에서 검출된 치아 개수", example = "8")
+    private Integer detectedToothCount;
+
+    @Schema(description = "점수 산식 버전", example = "2.2")
+    private String scoreVersion;
+
+    @Schema(description = "치아 전체 면적 대비 치석 비율(%)", example = "10.8")
+    private Double totalCalculusRatio;
+
+    @Schema(description = "치아 전체 면적 대비 치태 비율(%)", example = "0.0")
+    private Double totalPlaqueRatio;
+
+    @Schema(description = "FDI 확정 치아별 상태 목록. 정상 치아도 areaRatio=0, riskLevel=VERY_LOW로 포함")
+    private List<ToothStatusResult> toothStatuses;
+
+    /**
+     * 현재 FastAPI가 제공하지 않는 레거시 필드.
+     * 다른 서비스와의 소스 호환성만 유지하고 프론트에는 노출하지 않는다.
+     */
+    @JsonIgnore
     private String recommendation;
 }

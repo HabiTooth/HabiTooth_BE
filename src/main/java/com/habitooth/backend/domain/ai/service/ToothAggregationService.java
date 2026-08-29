@@ -15,6 +15,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+/**
+ * @deprecated confidence(검출 확신도)를 calculusRatio/riskLevel 로 환산하던 잘못된 집계.
+ * confidence 는 위험도가 아니다. 치아 단위 상태의 정본은 {@code AnalysisToothArea}
+ * (FastAPI 가 계산한 areaRatio/riskLevel) 이며, 세션 리포트는 이제 그것을 직접 사용한다.
+ * 호출 경로(ReportService)는 제거되었다. tooth_status 테이블 정리 후 이 클래스도 삭제할 것.
+ */
+@Deprecated
 @Slf4j
 @Service
 @RequiredArgsConstructor

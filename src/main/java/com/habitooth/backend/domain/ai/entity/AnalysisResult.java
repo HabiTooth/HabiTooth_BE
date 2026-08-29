@@ -37,7 +37,34 @@ public class AnalysisResult extends BaseEntity {
     @Column(length = 100)
     private String aiTaskId;
 
+    /** @deprecated v1 점수. 신규 쓰기 없음. 이력 조회용으로만 유지 후 2개 릴리스 뒤 제거 */
+    @Deprecated
     private Integer totalScore;
+
+    /** 구역 점수 = ({@code max(50, 100 - 병변개수×8 - totalCalculusRatio×0.5)})*/
+    private Double zoneScore;
+
+    /**
+     * 구역 점수 유효 여부.
+     *
+     * 임시 판정: 현재는 "zoneScore 가 null 이 아니면 유효"로만 봄
+     * 기존 계획이었던 "유효 치아 3개 미만이면 무효" 같은 실질적 신뢰도 판정은 아직 없음.
+     * (dataConfidence 등 별도 지표 도입 필요).
+     */
+    private Boolean zoneValid;
+
+    /** FDI 번호가 실제로 부여되어 채점에 포함된 치아 수 (번호 미부여 검출 제외) */
+    private Integer detectedToothCount;
+
+    /** 점수 산식 버전. DAMAGE_K 변경 시 과거 점수와 구분하기 위함 */
+    @Column(length = 10)
+    private String scoreVersion;
+
+     /** 🆕 치아 전체 면적 대비 치석 비율(%). FastAPI report.summary.totalCalculusRatio */
+    private Double totalCalculusRatio;
+ 
+    /** 🆕 치아 전체 면적 대비 치태 비율(%). FastAPI report.summary.totalPlaqueRatio */
+    private Double totalPlaqueRatio;
 
     @Column(columnDefinition = "TEXT")
     private String recommendation;

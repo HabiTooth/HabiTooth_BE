@@ -1,7 +1,7 @@
 package com.habitooth.backend.domain.history.service;
 
-import com.habitooth.backend.domain.ai.entity.AnalysisDetectedIssue;
 import com.habitooth.backend.domain.ai.entity.AnalysisResult;
+import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
 import com.habitooth.backend.domain.ai.repository.AnalysisResultRepository;
 import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.common.type.RiskLevel;
@@ -13,9 +13,7 @@ import com.habitooth.backend.domain.history.dto.response.HistoryListResponse;
 import com.habitooth.backend.domain.history.dto.response.HistoryRecordItem;
 import com.habitooth.backend.domain.history.dto.response.HistoryScoreTrendItem;
 import com.habitooth.backend.domain.history.dto.response.HistoryTodayResponse;
-import com.habitooth.backend.domain.scan.entity.ScanImage;
 import com.habitooth.backend.domain.scan.entity.ScanSession;
-import com.habitooth.backend.domain.scan.repository.ScanImageRepository;
 import com.habitooth.backend.domain.scan.repository.ScanSessionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -32,7 +30,6 @@ import java.util.List;
 public class HistoryService {
 
     private final ScanSessionRepository scanSessionRepository;
-    private final ScanImageRepository scanImageRepository;
     private final AnalysisResultRepository analysisResultRepository;
 
     public HistoryTodayResponse getToday(Long userId) {
@@ -133,33 +130,39 @@ public class HistoryService {
     }
 
     private List<AnalysisResult> getAnalysisResults(Long sessionId) {
-        List<Long> imageIds = scanImageRepository.findAllByScanSessionId(sessionId)
-                .stream().map(ScanImage::getId).toList();
-        if (imageIds.isEmpty()) return new ArrayList<>();
-        return analysisResultRepository.findAllByScanImage_IdIn(imageIds);
+        // 구역별 최신 SUCCESS 1건씩. 재분석 누적/실패 행 제외.
+        return analysisResultRepository.findLatestSuccessBySessionId(sessionId);
     }
 
     private int calcAvgScore(List<AnalysisResult> results) {
-        return (int) results.stream()
-                .mapToInt(r -> r.getTotalScore() == null ? 0 : r.getTotalScore())
+        // totalScore(@Deprecated) → zoneScore. null(무효 구역)은 평균에서 제외.
+        return (int) Math.round(results.stream()
+                .map(AnalysisResult::getZoneScore)
+                .filter(java.util.Objects::nonNull)
+                .mapToDouble(Double::doubleValue)
                 .average()
-                .orElse(0);
+                .orElse(0.0));
     }
 
     private RiskLevel calcMaxRiskLevel(List<AnalysisResult> results) {
         return results.stream()
-                .flatMap(r -> r.getDetectedIssues().stream())
-                .map(AnalysisDetectedIssue::getRiskLevel)
-                .max((a, b) -> a.ordinal() - b.ordinal())
+                .flatMap(r -> r.getToothAreas().stream())
+                .map(AnalysisToothArea::getRiskLevel)
+                .filter(riskLevel -> riskLevel != null)
+                .max((a, b) -> Integer.compare(a.ordinal(), b.ordinal()))
                 .orElse(RiskLevel.VERY_LOW);
     }
 
-    private RiskLevel calcRiskLevel(List<AnalysisResult> results, LesionType lesionType) {
+    private RiskLevel calcRiskLevel(
+            List<AnalysisResult> results,
+            LesionType lesionType
+    ) {
         return results.stream()
-                .flatMap(r -> r.getDetectedIssues().stream())
-                .filter(issue -> issue.getLesionType() == lesionType)
-                .map(AnalysisDetectedIssue::getRiskLevel)
-                .max((a, b) -> a.ordinal() - b.ordinal())
+                .flatMap(r -> r.getToothAreas().stream())
+                .filter(area -> area.getLesionType() == lesionType)
+                .map(AnalysisToothArea::getRiskLevel)
+                .filter(riskLevel -> riskLevel != null)
+                .max((a, b) -> Integer.compare(a.ordinal(), b.ordinal()))
                 .orElse(RiskLevel.VERY_LOW);
     }
 }

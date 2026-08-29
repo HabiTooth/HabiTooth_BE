@@ -8,6 +8,6 @@ import lombok.NoArgsConstructor;
 public class FastApiReportResponse {
     private String code;
     private String message;
-    private Boolean isSuccess;
+    private Boolean success;
     private FastApiResultData result;
 }

@@ -12,29 +12,30 @@ import java.util.List;
 import java.util.Optional;
 
 public interface ScanSessionRepository extends JpaRepository<ScanSession, Long> {
+        List<ScanSession> findByUserIdAndDeletedAtIsNullOrderByStartedAtDesc(Long userId);
 
-    List<ScanSession> findByUserIdAndDeletedAtIsNullOrderByStartedAtDesc(Long userId);
+        List<ScanSession> findByUserIdAndStatusAndDeletedAtIsNull(Long userId, ScanSessionStatus status);
 
-    List<ScanSession> findByUserIdAndStatusAndDeletedAtIsNull(Long userId, ScanSessionStatus status);
+        Optional<ScanSession> findFirstByUserIdAndStatusAndDeletedAtIsNullOrderByStartedAtDesc(Long userId, ScanSessionStatus status);
 
-    Optional<ScanSession> findFirstByUserIdAndStatusAndDeletedAtIsNullOrderByStartedAtDesc(Long userId, ScanSessionStatus status);
+        Optional<ScanSession> findFirstByUserIdAndStatusAndDeletedAtIsNullAndStartedAtBeforeOrderByStartedAtDesc(
+                Long userId, ScanSessionStatus status, LocalDateTime startedAt);
 
-    Optional<ScanSession> findFirstByUserIdAndStatusAndDeletedAtIsNullAndStartedAtBeforeOrderByStartedAtDesc(
-            Long userId, ScanSessionStatus status, LocalDateTime startedAt);
+        List<ScanSession> findTop2ByUserIdAndStatusAndDeletedAtIsNullOrderByStartedAtDesc(Long userId, ScanSessionStatus status);
 
-    List<ScanSession> findTop2ByUserIdAndStatusAndDeletedAtIsNullOrderByStartedAtDesc(Long userId, ScanSessionStatus status);
+        List<ScanSession> findTop4ByUserIdAndStatusAndDeletedAtIsNullOrderByStartedAtDesc(Long userId, ScanSessionStatus status);
 
-    List<ScanSession> findTop4ByUserIdAndStatusAndDeletedAtIsNullOrderByStartedAtDesc(Long userId, ScanSessionStatus status);
+        @Query("SELECT s FROM ScanSession s WHERE s.userId = :userId AND s.status = :status AND s.deletedAt IS NULL " +
+                "AND (:since IS NULL OR s.startedAt >= :since) ORDER BY s.startedAt DESC")
+        List<ScanSession> findAllByUserIdAndStatusAndPeriod(@Param("userId") Long userId,
+                                                                @Param("status") ScanSessionStatus status,
+                                                                @Param("since") LocalDateTime since);
 
-    @Query("SELECT s FROM ScanSession s WHERE s.userId = :userId AND s.status = :status AND s.deletedAt IS NULL " +
-            "AND (:since IS NULL OR s.startedAt >= :since) ORDER BY s.startedAt DESC")
-    List<ScanSession> findAllByUserIdAndStatusAndPeriod(@Param("userId") Long userId,
-                                                          @Param("status") ScanSessionStatus status,
-                                                          @Param("since") LocalDateTime since);
+        @Modifying
+        @Query("UPDATE ScanSession s SET s.deletedAt = :now WHERE s.userId = :userId AND s.deletedAt IS NULL")
+        void softDeleteAllByUserId(@Param("userId") Long userId, @Param("now") LocalDateTime now);
 
-    @Modifying
-    @Query("UPDATE ScanSession s SET s.deletedAt = :now WHERE s.userId = :userId AND s.deletedAt IS NULL")
-    void softDeleteAllByUserId(@Param("userId") Long userId, @Param("now") LocalDateTime now);
+        List<ScanSession> findAllByStatusInAndCreatedAtBefore(List<ScanSessionStatus> statuses, LocalDateTime threshold);
 
-    List<ScanSession> findAllByStatusInAndCreatedAtBefore(List<ScanSessionStatus> statuses, LocalDateTime threshold);
+        Optional<ScanSession> findByIdAndUserIdAndDeletedAtIsNull(Long id, Long userId);
 }

@@ -1,7 +1,6 @@
 package com.habitooth.backend.domain.ai.entity;
 
 import com.habitooth.backend.domain.common.type.LesionType;
-import com.habitooth.backend.domain.common.type.RiskLevel;
 import com.habitooth.backend.global.common.BaseEntity;
 import jakarta.persistence.*;
 import lombok.*;
@@ -35,9 +34,9 @@ public class AnalysisDetectedIssue extends BaseEntity {
     @Column(nullable = false)
     private Double confidence;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 30)
-    private RiskLevel riskLevel;
+    // @Enumerated(EnumType.STRING)
+    // @Column(nullable = false, length = 30)
+    // private RiskLevel riskLevel;
 
     @Column(columnDefinition = "LONGTEXT", nullable = false)
     private String polygonJson;

@@ -1,11 +1,9 @@
 package com.habitooth.backend.domain.report.service;
 
 import com.habitooth.backend.domain.ai.entity.AnalysisResult;
-import com.habitooth.backend.domain.ai.entity.ToothStatus;
-import com.habitooth.backend.domain.ai.repository.AnalysisDetectedIssueRepository;
+import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
 import com.habitooth.backend.domain.ai.repository.AnalysisResultRepository;
-import com.habitooth.backend.domain.ai.repository.ToothStatusRepository;
-import com.habitooth.backend.domain.ai.service.ToothAggregationService;
+import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.report.converter.ReportConverter;
 import com.habitooth.backend.domain.report.dto.response.SingleImageReportResponse;
 import com.habitooth.backend.domain.scan.dto.response.SessionReportResponse;
@@ -21,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 @Slf4j
 @Service
@@ -29,9 +28,6 @@ public class ReportService {
 
     private final AnalysisResultRepository analysisResultRepository;
     private final ScanSessionRepository scanSessionRepository;
-    private final ToothStatusRepository toothStatusRepository;
-    private final AnalysisDetectedIssueRepository analysisDetectedIssueRepository;
-    private final ToothAggregationService toothAggregationService;
 
     @Transactional(readOnly = true)
     public SingleImageReportResponse getLatestSingleImageReport(Long scanImageId) {
@@ -42,71 +38,74 @@ public class ReportService {
         return ReportConverter.toSingleImageReportResponse(analysisResult);
     }
 
-    @Transactional
+    /**
+     * 세션 심플 리포트.
+     *
+     * <p>치아 상태의 정본인 {@link AnalysisToothArea}(구역별 최신 SUCCESS 결과) 기준으로 만든다.
+     * 예전엔 tooth_status 집계 테이블 + {@code ToothAggregationService}(confidence→비율/위험도
+     * 변환)를 썼지만, confidence 는 검출 확신도일 뿐 위험도가 아니므로 폐기했다.
+     */
+    @Transactional(readOnly = true)
     public SessionReportResponse getSessionSimpleReport(Long sessionId) {
-        // 1. 세션 존재 여부 확인
         ScanSession session = scanSessionRepository.findById(sessionId)
                 .orElseThrow(() -> new ScanHandler(ErrorCode.SESSION_NOT_FOUND));
 
-        // 2. 이미 집계 완료된 치아 상태(tooth_status)가 존재하는지 확인
-        List<ToothStatus> toothStatuses = toothStatusRepository.findAllBySessionId(sessionId);
+        List<AnalysisResult> results =
+                analysisResultRepository.findLatestSuccessBySessionId(session.getId());
 
-        // 분석은 끝났으나 집계 테이블(tooth_status)이 비어있다면 실시간 정제 후 보존
-        if (toothStatuses.isEmpty()) {
-            toothStatuses = toothAggregationService.aggregate(sessionId);
+        if (results.isEmpty()) {
+            throw new AiAnalysisHandler(ErrorCode.ANALYSIS_RESULT_NOT_FOUND);
         }
-
-        // 4. 통계 정보 계산 (전체 치아 대비 종합 치태/치석 면적의 평균값 산출)
-        float totalPlaqueRatio = 0.0f;
-        float totalCalculusRatio = 0.0f;
-        int plaqueCount = 0;
-        int calculusCount = 0;
 
         List<SessionReportResponse.ToothStatusData> toothStatusDataList = new ArrayList<>();
-
-        for (ToothStatus status : toothStatuses) {
-            // 통계용 누적 연산
-            if (status.getPlaqueRatio() > 0) {
-                totalPlaqueRatio += status.getPlaqueRatio();
-                plaqueCount++;
+        for (AnalysisResult result : results) {
+            for (AnalysisToothArea area : result.getToothAreas()) {
+                // 정상 치아에도 lesionType 이 채워져 오므로 실제 병변(areaRatio>0)만 노출한다.
+                if (area.getToothNumber() == null
+                        || area.getAreaRatio() == null || area.getAreaRatio() <= 0.0) {
+                    continue;
+                }
+                toothStatusDataList.add(SessionReportResponse.ToothStatusData.builder()
+                        .toothNumber(area.getToothNumber())
+                        .lesionType(area.getLesionType().name())
+                        .areaRatio(area.getAreaRatio() != null ? area.getAreaRatio().floatValue() : 0.0f)
+                        .riskLevel(area.getRiskLevel() != null ? area.getRiskLevel().name() : null)
+                        .build());
             }
-            if (status.getCalculusRatio() > 0) {
-                totalCalculusRatio += status.getCalculusRatio();
-                calculusCount++;
-            }
-
-            // 주로 노출할 메인 병변 종류 선택 (치석 우선순위)
-            String primaryLesion = status.getCalculusRatio() >= status.getPlaqueRatio() ? "CALCULUS" : "PLAQUE";
-            float maxRatio = (float) Math.max(status.getCalculusRatio(), status.getPlaqueRatio());
-
-            toothStatusDataList.add(SessionReportResponse.ToothStatusData.builder()
-                    .toothNumber(status.getToothNumber())
-                    .lesionType(primaryLesion)
-                    .areaRatio(maxRatio)
-                    .riskLevel(status.getRiskLevel().name()) // HEALTHY, WARNING, DANGER ENUM 명칭
-                    .build());
         }
 
-        //평균값 도출
-        float avgPlaque = plaqueCount > 0 ? (totalPlaqueRatio / plaqueCount) : 0.0f;
-        float avgCalculus = calculusCount > 0 ? (totalCalculusRatio / calculusCount) : 0.0f;
-
-        // 2차 ERD의 점수 계산 로직 준용 (치아 상태별 차감 방식 혹은 세션 가중치 반영)
-        // 예시: 100점에서 시작하여 문제가 있는 치아 개수당 감점
-        int dangerCount = (int) toothStatuses.stream().filter(s -> "DANGER".equals(s.getRiskLevel().name())).count();
-        int warningCount = (int) toothStatuses.stream().filter(s -> "WARNING".equals(s.getRiskLevel().name())).count();
-        int finalScore = Math.max(50, 100 - (dangerCount * 10 + warningCount * 4));
+        // 종합 점수 = 구역별 zoneScore 평균(무효 구역 제외). 없으면 0.
+        int totalScore = (int) Math.round(results.stream()
+                .map(AnalysisResult::getZoneScore)
+                .filter(Objects::nonNull)
+                .mapToDouble(Double::doubleValue)
+                .average()
+                .orElse(0.0));
 
         return SessionReportResponse.builder()
                 .sessionId(sessionId)
-                .totalScore(finalScore)
+                .totalScore(totalScore)
                 .summary(SessionReportResponse.ReportSummary.builder()
-                        .totalPlaqueRatio(Math.round(avgPlaque * 10) / 10.0f) // 소수점 첫째자리 정돈
-                        .totalCalculusRatio(Math.round(avgCalculus * 10) / 10.0f)
+                        .totalPlaqueRatio(avgRatio(results, LesionType.PLAQUE))
+                        .totalCalculusRatio(avgRatio(results, LesionType.CALCULUS))
                         .build())
                 .toothStatuses(toothStatusDataList)
                 .build();
     }
 
-
+    /**
+     * FastAPI report.summary 를 그대로 영속화한 {@code AnalysisResult.totalXxxRatio} 의
+     * 구역 평균(값이 있는 구역만). 병변 타입별로 필드가 나뉘어 있어 분기한다.
+     */
+    private float avgRatio(List<AnalysisResult> results, LesionType lesionType) {
+        double avg = results.stream()
+                .map(r -> lesionType == LesionType.PLAQUE
+                        ? r.getTotalPlaqueRatio()
+                        : r.getTotalCalculusRatio())
+                .filter(Objects::nonNull)
+                .mapToDouble(Double::doubleValue)
+                .average()
+                .orElse(0.0);
+        return Math.round(avg * 10) / 10.0f;
+    }
 }

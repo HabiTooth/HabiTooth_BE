@@ -8,8 +8,8 @@ import lombok.NoArgsConstructor;
 @Getter
 @NoArgsConstructor
 public class FastApiResultData {
-    private List<FastApiToothArea> toothArea;
-    private List<FastApiDetectedIssue> detectedIssues;
+    private Integer sessionId;
     private Integer totalScore;
-    private String recommendation;
+    private FastApiSummary summary;
+    private List<FastApiToothStatus> toothStatuses;
 }

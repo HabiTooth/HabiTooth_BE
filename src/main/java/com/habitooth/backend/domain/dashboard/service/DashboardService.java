@@ -1,7 +1,7 @@
 package com.habitooth.backend.domain.dashboard.service;
 
-import com.habitooth.backend.domain.ai.entity.AnalysisDetectedIssue;
 import com.habitooth.backend.domain.ai.entity.AnalysisResult;
+import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
 import com.habitooth.backend.domain.ai.repository.AnalysisResultRepository;
 import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.common.type.RiskLevel;
@@ -10,9 +10,7 @@ import com.habitooth.backend.domain.dashboard.dto.response.DashboardReportRespon
 import com.habitooth.backend.domain.dashboard.dto.response.DashboardRiskResponse;
 import com.habitooth.backend.domain.dashboard.dto.response.DashboardScoreResponse;
 import com.habitooth.backend.domain.dashboard.dto.response.RiskCategorySummary;
-import com.habitooth.backend.domain.scan.entity.ScanImage;
 import com.habitooth.backend.domain.scan.entity.ScanSession;
-import com.habitooth.backend.domain.scan.repository.ScanImageRepository;
 import com.habitooth.backend.domain.scan.repository.ScanSessionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -30,7 +28,6 @@ import java.util.stream.Collectors;
 public class DashboardService {
 
     private final ScanSessionRepository scanSessionRepository;
-    private final ScanImageRepository scanImageRepository;
     private final AnalysisResultRepository analysisResultRepository;
 
     public DashboardScoreResponse getScore(Long userId) {
@@ -80,16 +77,20 @@ public class DashboardService {
 
     public DashboardRiskResponse getRisk(Long userId) {
         Optional<ScanSession> sessionOpt = scanSessionRepository
-                .findFirstByUserIdAndStatusAndDeletedAtIsNullOrderByStartedAtDesc(userId, ScanSessionStatus.COMPLETED);
+                .findFirstByUserIdAndStatusAndDeletedAtIsNullOrderByStartedAtDesc(
+                        userId,
+                        ScanSessionStatus.COMPLETED
+                );
 
         if (sessionOpt.isEmpty()) {
-            return DashboardRiskResponse.builder().categories(List.of()).build();
+                return DashboardRiskResponse.builder()
+                        .categories(List.of())
+                        .build();
         }
 
         ScanSession session = sessionOpt.get();
         List<AnalysisResult> results = getAnalysisResults(session.getId());
 
-        // 전체 감지된 치아 수 (중복 제거)
         Set<Integer> totalTeeth = results.stream()
                 .flatMap(r -> r.getToothAreas().stream())
                 .map(area -> area.getToothNumber())
@@ -99,59 +100,74 @@ public class DashboardService {
         int totalCount = totalTeeth.isEmpty() ? 1 : totalTeeth.size();
 
         List<RiskCategorySummary> categories = new ArrayList<>();
+
         for (LesionType lesionType : LesionType.values()) {
-            List<AnalysisDetectedIssue> issues = results.stream()
-                    .flatMap(r -> r.getDetectedIssues().stream())
-                    .filter(i -> i.getLesionType() == lesionType)
-                    .toList();
 
-            if (issues.isEmpty()) continue;
+                List<AnalysisToothArea> toothAreas = results.stream()
+                        .flatMap(r -> r.getToothAreas().stream())
+                        .filter(area -> area.getLesionType() == lesionType)
+                        .toList();
 
-            Set<Integer> affectedTeeth = issues.stream()
-                    .map(AnalysisDetectedIssue::getToothNumber)
-                    .filter(n -> n != null)
-                    .collect(Collectors.toSet());
+                if (toothAreas.isEmpty()) {
+                continue;
+                }
 
-            int affectedRatio = (int) Math.round(affectedTeeth.size() * 100.0 / totalCount);
+                Set<Integer> affectedTeeth = toothAreas.stream()
+                        .map(AnalysisToothArea::getToothNumber)
+                        .filter(n -> n != null)
+                        .collect(Collectors.toSet());
 
-            RiskLevel maxRisk = issues.stream()
-                    .map(AnalysisDetectedIssue::getRiskLevel)
-                    .max((a, b) -> a.ordinal() - b.ordinal())
-                    .orElse(RiskLevel.VERY_LOW);
+                int affectedRatio = (int) Math.round(
+                        affectedTeeth.size() * 100.0 / totalCount
+                );
 
-            categories.add(RiskCategorySummary.builder()
-                    .lesionType(lesionType)
-                    .riskLevel(maxRisk)
-                    .affectedRatio(affectedRatio)
-                    .build());
+                RiskLevel maxRisk = toothAreas.stream()
+                        .map(AnalysisToothArea::getRiskLevel)
+                        .filter(risk -> risk != null)
+                        .max((a, b) -> Integer.compare(a.ordinal(), b.ordinal()))
+                        .orElse(RiskLevel.VERY_LOW);
+
+                categories.add(
+                        RiskCategorySummary.builder()
+                                .lesionType(lesionType)
+                                .riskLevel(maxRisk)
+                                .affectedRatio(affectedRatio)
+                                .build()
+                );
         }
 
         return DashboardRiskResponse.builder()
                 .sessionId(session.getId())
                 .categories(categories)
                 .build();
-    }
+        }
 
-    private List<AnalysisResult> getAnalysisResults(Long sessionId) {
-        List<Long> imageIds = scanImageRepository.findAllByScanSessionId(sessionId)
-                .stream().map(ScanImage::getId).toList();
-        if (imageIds.isEmpty()) return new ArrayList<>();
-        return analysisResultRepository.findAllByScanImage_IdIn(imageIds);
-    }
+        private List<AnalysisResult> getAnalysisResults(Long sessionId) {
+                // 구역별 최신 SUCCESS 1건씩. 재분석 누적/실패 행 제외.
+                return analysisResultRepository.findLatestSuccessBySessionId(sessionId);
+        }
 
-    private int calcAvgScore(List<AnalysisResult> results) {
-        return (int) results.stream()
-                .mapToInt(r -> r.getTotalScore() == null ? 0 : r.getTotalScore())
-                .average()
-                .orElse(0);
-    }
+        private int calcAvgScore(List<AnalysisResult> results) {
+                return (int) Math.round(
+                        results.stream()
+                                .map(AnalysisResult::getZoneScore)
+                                .filter(score -> score != null)
+                                .mapToDouble(Double::doubleValue)
+                                .average()
+                                .orElse(0.0)
+                );
+        }
 
-    private RiskLevel calcMaxRiskByLesion(List<AnalysisResult> results, LesionType lesionType) {
-        return results.stream()
-                .flatMap(r -> r.getDetectedIssues().stream())
-                .filter(i -> i.getLesionType() == lesionType)
-                .map(AnalysisDetectedIssue::getRiskLevel)
-                .max((a, b) -> a.ordinal() - b.ordinal())
-                .orElse(RiskLevel.VERY_LOW);
-    }
+        private RiskLevel calcMaxRiskByLesion(
+                List<AnalysisResult> results,
+                LesionType lesionType
+        ) {
+                return results.stream()
+                        .flatMap(r -> r.getToothAreas().stream())
+                        .filter(area -> area.getLesionType() == lesionType)
+                        .map(AnalysisToothArea::getRiskLevel)
+                        .filter(risk -> risk != null)
+                        .max((a, b) -> Integer.compare(a.ordinal(), b.ordinal()))
+                        .orElse(RiskLevel.VERY_LOW);
+        }
 }

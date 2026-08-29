@@ -2,8 +2,8 @@ package com.habitooth.backend.domain.llm.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.habitooth.backend.domain.ai.entity.AnalysisDetectedIssue;
-import com.habitooth.backend.domain.ai.repository.AnalysisDetectedIssueRepository;
+import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
+import com.habitooth.backend.domain.ai.repository.AnalysisResultRepository;
 import com.habitooth.backend.domain.common.type.ScanSessionStatus;
 import com.habitooth.backend.domain.llm.client.LlmReportClient;
 import com.habitooth.backend.domain.llm.dto.LlmIssueInput;
@@ -31,7 +31,7 @@ import java.util.List;
 public class LlmReportService {
 
     private final ScanSessionRepository scanSessionRepository;
-    private final AnalysisDetectedIssueRepository analysisDetectedIssueRepository;
+    private final AnalysisResultRepository analysisResultRepository;
     private final LlmReportClient llmReportClient;
     private final LlmReportRepository llmReportRepository;
     private final LlmReportLogRepository llmReportLogRepository;
@@ -42,9 +42,7 @@ public class LlmReportService {
         ScanSession session = scanSessionRepository.findById(sessionId)
                 .orElseThrow(() -> new ScanHandler(ErrorCode.SESSION_NOT_FOUND));
 
-        List<LlmIssueInput> issues = toLlmIssues(
-                analysisDetectedIssueRepository.findAllBySessionId(sessionId)
-        );
+        List<LlmIssueInput> issues = toLlmIssues(latestToothAreas(sessionId));
         List<LlmPrevIssueInput> prevIssues = resolvePrevIssues(session);
 
         String requestJson = toJson(new Object[]{issues, prevIssues});
@@ -66,29 +64,37 @@ public class LlmReportService {
     private List<LlmPrevIssueInput> resolvePrevIssues(ScanSession session) {
         return scanSessionRepository.findFirstByUserIdAndStatusAndDeletedAtIsNullAndStartedAtBeforeOrderByStartedAtDesc(
                         session.getUserId(), ScanSessionStatus.COMPLETED, session.getStartedAt())
-                .map(prevSession -> toLlmPrevIssues(
-                        analysisDetectedIssueRepository.findAllBySessionId(prevSession.getId())
-                ))
+                .map(prevSession -> toLlmPrevIssues(latestToothAreas(prevSession.getId())))
                 .orElse(null);
     }
 
-    private List<LlmIssueInput> toLlmIssues(List<AnalysisDetectedIssue> issues) {
-        return issues.stream()
-                .map(i -> LlmIssueInput.builder()
-                        .toothNumber(i.getToothNumber())
-                        .lesionType(i.getLesionType())
-                        .confidence(i.getConfidence())
-                        .riskLevel(i.getRiskLevel())
+    /**
+     * 세션의 치아 단위 상태(정본). 재분석이 쌓여도 구역별 최신 SUCCESS 결과의
+     * AnalysisToothArea 만 사용한다. AnalysisDetectedIssue.confidence 는 위험도로 쓰지 않는다.
+     */
+    private List<AnalysisToothArea> latestToothAreas(Long sessionId) {
+        return analysisResultRepository.findLatestSuccessBySessionId(sessionId).stream()
+                .flatMap(result -> result.getToothAreas().stream())
+                .toList();
+    }
+
+    private List<LlmIssueInput> toLlmIssues(List<AnalysisToothArea> toothAreas) {
+        return toothAreas.stream()
+                .filter(area -> area.getLesionType() != null)
+                .map(area -> LlmIssueInput.builder()
+                        .toothNumber(area.getToothNumber())
+                        .lesionType(area.getLesionType())
+                        .riskLevel(area.getRiskLevel())
                         .build())
                 .toList();
     }
 
-    private List<LlmPrevIssueInput> toLlmPrevIssues(List<AnalysisDetectedIssue> issues) {
-        return issues.stream()
-                .filter(i -> i.getToothNumber() != null)
-                .map(i -> LlmPrevIssueInput.builder()
-                        .toothNumber(i.getToothNumber())
-                        .lesionType(i.getLesionType())
+    private List<LlmPrevIssueInput> toLlmPrevIssues(List<AnalysisToothArea> toothAreas) {
+        return toothAreas.stream()
+                .filter(area -> area.getToothNumber() != null && area.getLesionType() != null)
+                .map(area -> LlmPrevIssueInput.builder()
+                        .toothNumber(area.getToothNumber())
+                        .lesionType(area.getLesionType())
                         .build())
                 .toList();
     }

@@ -17,5 +17,12 @@ public interface ScanImageRepository extends JpaRepository<ScanImage, Long> {
 
     List<ScanImage> findByScanSessionIdAndLightType(Long scanId, LightType lightType);
     List<ScanImage> findByScanSessionIdAndViewType(Long scanSessionId, ViewType viewType);
+
+    boolean existsByScanSessionIdAndViewTypeAndLightType(
+            Long scanSessionId,
+            ViewType viewType,
+            LightType lightType
+    );
+    
     Optional<ScanImage> findFirstByScanSessionIdAndLightTypeOrderByCapturedAtDesc(Long scanId, ScanImage scanImage);
 }
