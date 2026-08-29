@@ -1,5 +1,7 @@
 package com.habitooth.backend.domain.ai.entity;
 
+import com.habitooth.backend.domain.common.type.LesionType;
+import com.habitooth.backend.domain.common.type.RiskLevel;
 import com.habitooth.backend.global.common.BaseEntity;
 import jakarta.persistence.*;
 import lombok.*;
@@ -23,11 +25,25 @@ public class AnalysisToothArea extends BaseEntity {
 
     private Integer areaId;
 
+    /** FDI 번호(11~48). 미할당 치아는 저장하지 않는다. */
     private Integer toothNumber;
 
     @Column(length = 100)
     private String templateRegionId;
 
-    @Column(columnDefinition = "LONGTEXT", nullable = false)
-    private String polygonJson;
+    /** 대표 병변 종류. 병변 없는 치아는 null (그래도 100점으로 저장된다) */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private LesionType lesionType;
+
+    /** 치아 면적 대비 병변 면적 비율(%). 병변 없으면 0.0 */
+    private Double areaRatio;
+
+    /** 100 - DAMAGE_K × areaRatio */
+    private Double toothScore;
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private RiskLevel riskLevel;
+
 }

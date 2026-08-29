@@ -15,12 +15,18 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 @Entity
-@Table(name = "scan_image")
+@Table(
+        name = "scan_image",
+        uniqueConstraints = @UniqueConstraint(
+                name = "uk_scan_image_session_view_light",
+                columnNames = {"session_id", "view_type", "light_type"}
+        )
+)
 @EntityListeners(AuditingEntityListener.class)
 @NoArgsConstructor
 public class ScanImage {
 
-    @Id
+     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "image_id")
     private Long id;

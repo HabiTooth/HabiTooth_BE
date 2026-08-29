@@ -44,7 +44,15 @@ public class AnalysisResultService {
             throw new AiAnalysisHandler(ErrorCode.AI_REPORT_RESULT_EMPTY);
         }
 
-        if (response.getTeeth() == null || response.getTeeth().isEmpty()) {
+        // polygon 기반 teeth 는 프론트/저장 정본에서 빠질 예정이므로 검증 기준으로 쓰지 않는다.
+        // 치아 상태의 정본은 toothStatuses(= AnalysisToothArea) 이고, 그것이 비었을 때만
+        // FDI 번호가 하나도 안 잡힌 것으로 보고 실패 처리한다.
+        boolean hasToothStatus = response.getToothStatuses() != null
+                && !response.getToothStatuses().isEmpty();
+        boolean hasDetectedTeeth = response.getDetectedToothCount() != null
+                && response.getDetectedToothCount() > 0;
+
+        if (!hasToothStatus && !hasDetectedTeeth) {
             throw new AiAnalysisHandler(ErrorCode.AI_TOOTH_AREA_EMPTY);
         }
     }
