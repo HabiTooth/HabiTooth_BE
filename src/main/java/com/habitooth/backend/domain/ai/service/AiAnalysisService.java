@@ -456,10 +456,16 @@ public class AiAnalysisService {
     // ==================================================================
 
     @Transactional(readOnly = true)
-    public MeshCoordinateResponse getMeshCoordinates(Long sessionId) {
-        List<AnalysisDetectedIssue> detectionIssues =
-                analysisDetectedIssueRepository.findAllBySessionId(sessionId);
+    public MeshCoordinateResponse getMeshCoordinates(Long userId, Long sessionId) {
+        // 0. 세션 존재 여부 및 소유권 확인
+        ScanSession session = scanSessionRepository.findById(sessionId)
+                .orElseThrow(() -> new ScanHandler(ErrorCode.SESSION_NOT_FOUND));
+        if (!session.getUserId().equals(userId)) {
+            throw new AiAnalysisHandler(ErrorCode.FORBIDDEN);
+        }
 
+        // 1. 세션에 해당하는 모든 이슈 데이터를 한 번에 가져옴
+        List<AnalysisDetectedIssue> detectionIssues = analysisDetectedIssueRepository.findAllBySessionId(sessionId);
         if (detectionIssues.isEmpty()) {
             throw new AiAnalysisHandler(ErrorCode.AI_REPORT_RESULT_EMPTY);
         }

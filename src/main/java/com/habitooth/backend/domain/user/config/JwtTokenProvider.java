@@ -24,12 +24,13 @@ public class JwtTokenProvider {
     }
 
     // 토큰 생성 메서드
-    public String createToken(String email) {
+    public String createToken(Long userId, String email) {
         Date now = new Date();
         Date validity = new Date(now.getTime() + expirationTime);
 
         return Jwts.builder()
                 .setSubject(email) // 토큰 안에 유저 이메일을 담음
+                .claim("userId", userId) // userId를 페이로드에 담아 매 요청마다 DB 재조회 없이 바로 꺼내 씀
                 .setIssuedAt(now)  // 발행 시간
                 .setExpiration(validity) // 만료 시간
                 .signWith(key, SignatureAlgorithm.HS256) // 비밀키로 암호화 서명
@@ -44,6 +45,16 @@ public class JwtTokenProvider {
                 .parseClaimsJws(token)
                 .getBody()
                 .getSubject();
+    }
+
+    // 토큰에서 userId 추출
+    public Long getUserId(String token) {
+        return Jwts.parserBuilder()
+                .setSigningKey(key)
+                .build()
+                .parseClaimsJws(token)
+                .getBody()
+                .get("userId", Long.class);
     }
 
     // 토큰 유효성 검증
