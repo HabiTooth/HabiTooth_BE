@@ -50,48 +50,8 @@ public class AiAnalysisService {
     private final AnalysisResultRepository analysisResultRepository;
     private final AnalysisToothAreaRepository analysisToothAreaRepository;
 
-    /**
-     * 구역 가중치. 합계 1.00.
-     *
-     * <p>⚠️ 13구역 분할에 맞춰 재산정한 <b>임시값</b>이다. 기존 9구역 가중치의 악궁별 합
-     * (상악 설측 0.29 / 하악 설측 0.36 / 외측 0.35)을 유지하면서, 설측을 5구역으로
-     * 쪼갤 때 전치부에 약간 더, 대구치/소구치는 균등 배분했다.
-     * 점수체계 문서(§6)에 13구역 확정 가중치가 나오면 그 값으로 교체할 것.
-     *
-     * <p>⚠️ 임시 위치이기도 하다. oralHealthScore / 노후화 감쇠 / 주간 점수를 구현할 때
-     * ScoreService 로 옮기고 여기서는 참조만 할 것.
-     */
-    private static final Map<ViewType, Double> ZONE_WEIGHTS = Map.ofEntries(
-            // 상악 설측 (합 0.29)
-            Map.entry(ViewType.UPPER_RIGHT_MOLAR, 0.055),
-            Map.entry(ViewType.UPPER_RIGHT_PREMOLAR, 0.055),
-            Map.entry(ViewType.UPPER_FRONT, 0.070),
-            Map.entry(ViewType.UPPER_LEFT_PREMOLAR, 0.055),
-            Map.entry(ViewType.UPPER_LEFT_MOLAR, 0.055),
-            // 하악 설측 (합 0.36) — 치석 호발 부위라 기존에도 가중이 높았다
-            Map.entry(ViewType.LOWER_RIGHT_MOLAR, 0.065),
-            Map.entry(ViewType.LOWER_RIGHT_PREMOLAR, 0.065),
-            Map.entry(ViewType.LOWER_FRONT, 0.100),
-            Map.entry(ViewType.LOWER_LEFT_PREMOLAR, 0.065),
-            Map.entry(ViewType.LOWER_LEFT_MOLAR, 0.065),
-            // 외측 (합 0.35) — 기존값 유지
-            Map.entry(ViewType.OUTER_RIGHT, 0.11),
-            Map.entry(ViewType.OUTER_CENTER, 0.13),
-            Map.entry(ViewType.OUTER_LEFT, 0.11)
-    );
-
-    // 🆕 toothScore = max(0, 100 - DAMAGE_K × areaRatio). 메모리에 문서화된 값(3.0).
-    //    FastAPI가 아직 이 값을 계산해 내려주지 않으므로, areaRatio 만 가지고
-    //    Spring 이 직접 계산해 DB 원본(AnalysisToothArea.toothScore)에 채운다.
-    //    DAMAGE_K 를 실데이터로 재튜닝할 때는 이 상수만 고치면 된다.
-    private static final double DAMAGE_K = 3.0;
-
-    /** 구역 점수를 신뢰하려면 채점 대상 치아가 최소 이 개수는 있어야 한다. */
-    private static final int MIN_VALID_TEETH = 3;
-
-    // 🆕 scoreVersion 은 AI 가 알려주는 값이 아니라 Spring 쪽 점수 스키마 버전이다.
-    //    FastAPI 응답에 해당 필드가 없어졌으므로 여기서 직접 관리한다.
-    private static final String SCORE_VERSION = "v2.1";
+    // 점수 산식(치아/구역/세션)은 ScoreCalculator 로 일원화했다.
+    private static final String SCORE_VERSION = ScoreCalculator.SCORE_VERSION;
 
     public AiAnalyzeResponse analyzeSingleImage(Long userId, AiAnalyzeRequest request) {
         Long scanImageId = request.getScanImageId();
@@ -204,7 +164,7 @@ public class AiAnalysisService {
                 //   유효 치아 3개 미만이면 null → 그 구역은 무효로 본다.
                 //   ⚠️ zoneValid 는 아직 "zoneScore != null" 과 동치다. 13구역 완주 여부 등
                 //      dataConfidence 지표가 생기면 ScoreService 로 옮겨 재정의할 것.
-                Double zoneScoreValue = computeZoneScore(analyzeResponse.getToothStatuses());
+                Double zoneScoreValue = ScoreCalculator.zoneScore(analyzeResponse.getToothStatuses());
                 boolean zoneValid = zoneScoreValue != null;
 
                 AnalysisResult savedResult = analysisResultRepository.saveAndFlush(
@@ -281,7 +241,7 @@ public class AiAnalysisService {
             throw new AiAnalysisHandler(ErrorCode.AI_SERVER_RESPONSE_ERROR);
         }
 
-        Double sessionScore = computeSessionScore(zoneScores);
+        Double sessionScore = ScoreCalculator.sessionScore(zoneScores);
 
         log.info("[SESSION_SCORE] sessionId={} 유효구역={}/{} sessionScore={} 무효구역={}",
                 sessionId, zoneScores.size(), scanImages.size(), sessionScore, invalidZones);
@@ -327,44 +287,11 @@ public class AiAnalysisService {
                             // 🆕 FastAPI 가 아직 안 주는 값이라 Spring 이 areaRatio 로
                             //    직접 계산한다. FastAPI 가 나중에 이 값을 계산해 내려주게
                             //    되면 tooth.getToothScore() 로 되돌리면 된다.
-                            .toothScore(computeToothScore(tooth.getAreaRatio()))
+                            .toothScore(ScoreCalculator.toothScore(tooth.getAreaRatio()))
                             .riskLevel(tooth.getRiskLevel())
                             .build()
             );
         }
-    }
-
-    /**
-     * toothScore = max(0, 100 - DAMAGE_K × areaRatio).
-     * areaRatio 가 없으면(병변 없는 치아) 만점(100)으로 본다.
-     */
-    private Double computeToothScore(Double areaRatio) {
-        if (areaRatio == null) {
-            return 100.0;
-        }
-        return Math.max(0.0, 100.0 - DAMAGE_K * areaRatio);
-    }
-
-    /**
-     * 구역 점수 = 0.7 × 치아 평균 toothScore + 0.3 × 최저 치아 toothScore.
-     *
-     * <p>FastAPI 는 구역 단위 점수를 주지 않으므로 Spring 이 치아별 점수에서 합성한다.
-     * 최저점에 가중을 둬서 "한 치아만 심하게 나빠도 구역 점수가 끌려 내려가도록" 한다.
-     * 채점에 쓸 치아가 {@value #MIN_VALID_TEETH}개 미만이면 신뢰할 수 없으므로 null.
-     */
-    private Double computeZoneScore(List<ToothStatusResult> toothStatuses) {
-        if (toothStatuses == null || toothStatuses.size() < MIN_VALID_TEETH) {
-            return null;
-        }
-
-        double[] scores = toothStatuses.stream()
-                .mapToDouble(t -> computeToothScore(t.getAreaRatio()))
-                .toArray();
-
-        double avg = java.util.Arrays.stream(scores).average().orElse(0.0);
-        double min = java.util.Arrays.stream(scores).min().orElse(0.0);
-
-        return Math.round((0.7 * avg + 0.3 * min) * 10) / 10.0;
     }
 
     private void saveDetectedIssues(AnalysisResult result, List<DetectedIssueResult> issues) {
@@ -393,40 +320,6 @@ public class AiAnalysisService {
                             .build()
             );
         }
-    }
-
-    // ==================================================================
-    // 점수 집계
-    // ==================================================================
-
-    /**
-     * 세션 점수 = 촬영한 구역 안에서만 정규화한 가중 평균.
-     *
-     * <p>촬영 구역 집합 안에서 정규화하므로 정밀(설측 10구역)/간단(외측 3구역) 모두
-     * 0~100 스케일이 된다.
-     * 다만 이 값은 <b>"이번에 찍은 구역이 어땠는가"</b>일 뿐 전체 구강 상태가 아니다.
-     * 프론트에는 반드시 구역 수를 병기해 노출할 것 —
-     * 간단 88점이 정밀 82점보다 좋다는 오해를 막기 위함이다.
-     */
-    private Double computeSessionScore(Map<ViewType, Double> zoneScores) {
-        if (zoneScores.isEmpty()) {
-            return null;
-        }
-
-        double weightSum = 0.0;
-        double weighted = 0.0;
-
-        for (Map.Entry<ViewType, Double> entry : zoneScores.entrySet()) {
-            double w = ZONE_WEIGHTS.getOrDefault(entry.getKey(), 0.0);
-            weightSum += w;
-            weighted += w * entry.getValue();
-        }
-
-        if (weightSum <= 0.0) {
-            return null;
-        }
-
-        return Math.round(weighted / weightSum * 10) / 10.0;
     }
 
     // ==================================================================

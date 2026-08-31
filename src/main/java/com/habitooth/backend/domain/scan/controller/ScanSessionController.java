@@ -1,6 +1,5 @@
 package com.habitooth.backend.domain.scan.controller;
 
-import com.habitooth.backend.domain.ai.dto.response.AiAnalyzeResponse;
 import com.habitooth.backend.domain.ai.dto.response.SessionAnalysisResult;
 import com.habitooth.backend.domain.ai.dto.response.SessionAnalyzeResponse;
 import com.habitooth.backend.domain.ai.service.AiAnalysisService;
@@ -25,7 +24,6 @@ import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-import java.util.List;
 
 
 @RestController
@@ -93,13 +91,10 @@ public class ScanSessionController {
             @RequestParam(required = false) LesionType target
     ) {
 
-        // 1. 서비스 레이어로부터 각 이미지별 분석 결과 리스트를 수신
-        SessionAnalysisResult sessionResult = aiAnalysisService.analyzeSession(userDetails.getUserId(), sessionId, target);
+        SessionAnalysisResult sessionResult =
+                aiAnalysisService.analyzeSession(userDetails.getUserId(), sessionId, target);
 
-        // 2. 컨트롤러 반환 타입인 SessionAnalyzeResponse 객체로 래핑
-        SessionAnalyzeResponse response = new SessionAnalyzeResponse(sessionId, sessionResult.getImageResults());
-
-        return ApiResponse.success(response);
+        return ApiResponse.success(SessionAnalyzeResponse.from(sessionId, sessionResult));
     }
 
     @Operation(summary = "세션 리포트 조회")
