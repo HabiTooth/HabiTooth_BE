@@ -51,21 +51,33 @@ public class AiAnalysisService {
     private final AnalysisToothAreaRepository analysisToothAreaRepository;
 
     /**
-     * 구역 가중치 (점수체계 v2.1 §6). 합계 1.00.
+     * 구역 가중치. 합계 1.00.
      *
-     * <p>⚠️ 임시 위치다. oralHealthScore / 노후화 감쇠 / 주간 점수를 구현할 때
+     * <p>⚠️ 13구역 분할에 맞춰 재산정한 <b>임시값</b>이다. 기존 9구역 가중치의 악궁별 합
+     * (상악 설측 0.29 / 하악 설측 0.36 / 외측 0.35)을 유지하면서, 설측을 5구역으로
+     * 쪼갤 때 전치부에 약간 더, 대구치/소구치는 균등 배분했다.
+     * 점수체계 문서(§6)에 13구역 확정 가중치가 나오면 그 값으로 교체할 것.
+     *
+     * <p>⚠️ 임시 위치이기도 하다. oralHealthScore / 노후화 감쇠 / 주간 점수를 구현할 때
      * ScoreService 로 옮기고 여기서는 참조만 할 것.
      */
     private static final Map<ViewType, Double> ZONE_WEIGHTS = Map.ofEntries(
-            Map.entry(ViewType.LOWER_CENTER, 0.16),
-            Map.entry(ViewType.LOWER_LEFT, 0.10),
-            Map.entry(ViewType.LOWER_RIGHT, 0.10),
-            Map.entry(ViewType.UPPER_LEFT, 0.10),
-            Map.entry(ViewType.UPPER_RIGHT, 0.10),
-            Map.entry(ViewType.UPPER_CENTER, 0.09),
+            // 상악 설측 (합 0.29)
+            Map.entry(ViewType.UPPER_RIGHT_MOLAR, 0.055),
+            Map.entry(ViewType.UPPER_RIGHT_PREMOLAR, 0.055),
+            Map.entry(ViewType.UPPER_FRONT, 0.070),
+            Map.entry(ViewType.UPPER_LEFT_PREMOLAR, 0.055),
+            Map.entry(ViewType.UPPER_LEFT_MOLAR, 0.055),
+            // 하악 설측 (합 0.36) — 치석 호발 부위라 기존에도 가중이 높았다
+            Map.entry(ViewType.LOWER_RIGHT_MOLAR, 0.065),
+            Map.entry(ViewType.LOWER_RIGHT_PREMOLAR, 0.065),
+            Map.entry(ViewType.LOWER_FRONT, 0.100),
+            Map.entry(ViewType.LOWER_LEFT_PREMOLAR, 0.065),
+            Map.entry(ViewType.LOWER_LEFT_MOLAR, 0.065),
+            // 외측 (합 0.35) — 기존값 유지
+            Map.entry(ViewType.OUTER_RIGHT, 0.11),
             Map.entry(ViewType.OUTER_CENTER, 0.13),
-            Map.entry(ViewType.OUTER_LEFT, 0.11),
-            Map.entry(ViewType.OUTER_RIGHT, 0.11)
+            Map.entry(ViewType.OUTER_LEFT, 0.11)
     );
 
     // 🆕 toothScore = max(0, 100 - DAMAGE_K × areaRatio). 메모리에 문서화된 값(3.0).
@@ -190,7 +202,7 @@ public class AiAnalysisService {
                 // FastAPI 는 구역 점수를 주지 않는다(report.totalScore 는 항상 null).
                 //   그래서 Spring 이 치아별 toothScore 로부터 직접 계산한다.
                 //   유효 치아 3개 미만이면 null → 그 구역은 무효로 본다.
-                //   ⚠️ zoneValid 는 아직 "zoneScore != null" 과 동치다. 9구역 완주 여부 등
+                //   ⚠️ zoneValid 는 아직 "zoneScore != null" 과 동치다. 13구역 완주 여부 등
                 //      dataConfidence 지표가 생기면 ScoreService 로 옮겨 재정의할 것.
                 Double zoneScoreValue = computeZoneScore(analyzeResponse.getToothStatuses());
                 boolean zoneValid = zoneScoreValue != null;
@@ -390,7 +402,8 @@ public class AiAnalysisService {
     /**
      * 세션 점수 = 촬영한 구역 안에서만 정규화한 가중 평균.
      *
-     * <p>촬영 구역 집합 안에서 정규화하므로 정밀(9구역)/간단(3구역) 모두 0~100 스케일이 된다.
+     * <p>촬영 구역 집합 안에서 정규화하므로 정밀(설측 10구역)/간단(외측 3구역) 모두
+     * 0~100 스케일이 된다.
      * 다만 이 값은 <b>"이번에 찍은 구역이 어땠는가"</b>일 뿐 전체 구강 상태가 아니다.
      * 프론트에는 반드시 구역 수를 병기해 노출할 것 —
      * 간단 88점이 정밀 82점보다 좋다는 오해를 막기 위함이다.

@@ -26,7 +26,7 @@ public class SingleImageReportResponse {
     @Schema(description = "분석 상태", example = "SUCCESS")
     private AnalysisStatus analysisStatus;
 
-    @Schema(description = "촬영 구역", example = "UPPER_CENTER")
+    @Schema(description = "촬영 구역", example = "UPPER_FRONT")
     private ViewType viewType;
 
     @Schema(description = "전체 구강 점수", example = "82")

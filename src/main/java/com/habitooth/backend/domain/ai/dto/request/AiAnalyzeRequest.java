@@ -26,7 +26,7 @@ public class AiAnalyzeRequest {
     @NotNull(message = "viewType은 필수입니다.")
     @Schema(
             description = "촬영 구역 타입",
-            example = "UPPER_CENTER",
+            example = "UPPER_FRONT",
             requiredMode = Schema.RequiredMode.REQUIRED
     )
     private ViewType viewType;

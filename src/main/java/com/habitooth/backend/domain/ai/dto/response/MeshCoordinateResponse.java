@@ -14,7 +14,7 @@ public class MeshCoordinateResponse {
     @Getter
     @AllArgsConstructor
     public static class MeshData {
-        private String viewType; // FE Three.js 카메라 위치 셋팅 Key (예: UPPER_RIGHT)
+        private String viewType; // FE Three.js 카메라 위치 셋팅 Key (예: UPPER_RIGHT_MOLAR)
         private List<IssueData> issues;
     }
 
