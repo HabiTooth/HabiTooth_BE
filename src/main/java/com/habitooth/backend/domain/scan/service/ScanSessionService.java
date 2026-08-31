@@ -1,15 +1,11 @@
 package com.habitooth.backend.domain.scan.service;
 
-import com.habitooth.backend.domain.ai.dto.response.SessionAnalysisResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
 import com.habitooth.backend.domain.ai.repository.AnalysisResultRepository;
-import com.habitooth.backend.domain.ai.service.AiAnalysisService;
-import com.habitooth.backend.domain.common.type.LesionType;
+import com.habitooth.backend.domain.ai.service.ScoreCalculator;
 import com.habitooth.backend.domain.common.type.LightType;
 import com.habitooth.backend.domain.common.type.ViewType;
-import com.habitooth.backend.domain.scan.dto.AnalysisResultSummary;
-import com.habitooth.backend.domain.scan.dto.response.SessionAnalyzeResponse;
 import com.habitooth.backend.domain.scan.dto.response.MeshCoordinateResponse;
 import com.habitooth.backend.domain.scan.dto.response.ScanCaptureStatusResponse;
 import com.habitooth.backend.domain.scan.dto.ToothSummary;
@@ -38,7 +34,6 @@ public class ScanSessionService {
     private static final Logger log = LoggerFactory.getLogger(ScanSessionService.class);
     private final ScanSessionRepository scanSessionRepository;
     private final ScanImageRepository scanImageRepository;
-    private final AiAnalysisService aiAnalysisService;
     private final AnalysisResultRepository analysisResultRepository;
 
     // 1. 세션 생성
@@ -112,47 +107,6 @@ public class ScanSessionService {
                 .build();
     }
 
-    @Transactional
-    public SessionAnalyzeResponse analyzeSession(Long userId, Long sessionId, LesionType target) {
-
-        ScanSession session = scanSessionRepository.findById(sessionId)
-                .orElseThrow(() -> new ScanHandler(ErrorCode.SESSION_NOT_FOUND));
-
-        List<ScanImage> images = scanImageRepository.findAllByScanSessionId(sessionId);
-
-        if (images.isEmpty()) {
-            throw new ScanHandler(ErrorCode.SCAN_IMAGE_NOT_FOUND);
-        }
-
-        // 🆕 실제 분석·저장은 AiAnalysisService.analyzeSession() 에 위임한다.
-        //    이미지별 AnalysisResult/AnalysisToothArea/AnalysisDetectedIssue 저장,
-        //    zone 가중치 기반 세션 점수 계산이 전부 그 안에서 이미 처리된다.
-        //    (session.updateStatus(SCANNING/COMPLETED/FAILED) 도 그 메서드가 담당)
-        SessionAnalysisResult sessionResult =
-                aiAnalysisService.analyzeSession(userId, sessionId, target);
-
-        List<AnalysisResultSummary> summaries = sessionResult.getImageResults().stream()
-                .map(r -> AnalysisResultSummary.builder()
-                        .analysisResultId(r.getAnalysisResultId())
-                        // totalScore(@Deprecated, 항상 null) → zoneScore.
-                        .score(r.getZoneScore() != null ? (int) Math.round(r.getZoneScore()) : null)
-                        .viewType(r.getViewType())
-                        .build())
-                .toList();
-
-        // 🆕 zone 가중 평균이 반영된 실제 세션 점수를 그대로 사용한다.
-        //    유효 구역이 하나도 없으면 null 이므로 0 으로 폴백한다.
-        int averageScore = sessionResult.getSessionScore() != null
-                ? (int) Math.round(sessionResult.getSessionScore())
-                : 0;
-
-        return SessionAnalyzeResponse.builder()
-                .sessionId(sessionId)
-                .analysisResultSummaries(summaries)
-                .averageScore(averageScore)
-                .build();
-    }
-
     // 4. 세션 리포트
     @Transactional(readOnly = true)
     public MeshCoordinateResponse getSessionReport(Long sessionId) {
@@ -169,14 +123,16 @@ public class ScanSessionService {
             throw new ScanHandler(ErrorCode.ANALYSIS_RESULT_NOT_FOUND);
         }
 
-        // averageScore: totalScore(@Deprecated, 항상 null) → zoneScore.
-        //   null(무효 구역)은 0 으로 끌어내리지 않고 평균에서 제외한다.
-        int avgScore = (int) Math.round(results.stream()
-                .map(AnalysisResult::getZoneScore)
-                .filter(java.util.Objects::nonNull)
-                .mapToDouble(Double::doubleValue)
-                .average()
-                .orElse(0.0));
+        // averageScore: 구역 가중 평균(ScoreCalculator). 무효 구역(zoneScore=null)은 제외.
+        //   POST /analyze 의 sessionScore 와 동일 산식이라 두 API 값이 일치한다.
+        Map<ViewType, Double> zoneScores = new java.util.LinkedHashMap<>();
+        for (AnalysisResult r : results) {
+            if (r.getZoneScore() != null) {
+                zoneScores.put(r.getViewType(), r.getZoneScore());
+            }
+        }
+        Double sessionScore = ScoreCalculator.sessionScore(zoneScores);
+        int avgScore = sessionScore != null ? (int) Math.round(sessionScore) : 0;
 
         // toothSummaries: 치아 상태 정본인 AnalysisToothArea 기준. confidence 는 쓰지 않는다.
         //   FDI 번호별로 병합하며, 여러 구역에 걸친 같은 치아는 areaRatio 최댓값을 취한다.

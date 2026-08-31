@@ -26,7 +26,7 @@ public class AiAnalyzeResponse {
     @JsonIgnore
     private String taskId;
 
-    @Schema(description = "촬영 구역 타입", example = "UPPER_CENTER")
+    @Schema(description = "촬영 구역 타입", example = "UPPER_FRONT")
     private ViewType viewType;
 
     @Schema(description = "분석 상태", example = "COMPLETED")
