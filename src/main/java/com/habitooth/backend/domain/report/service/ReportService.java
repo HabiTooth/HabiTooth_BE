@@ -29,9 +29,6 @@ public class ReportService {
 
     private final AnalysisResultRepository analysisResultRepository;
     private final ScanSessionRepository scanSessionRepository;
-    private final ToothStatusRepository toothStatusRepository;
-    private final AnalysisDetectedIssueRepository analysisDetectedIssueRepository;
-    private final ToothAggregationService toothAggregationService;
     private final ScanImageService scanImageService;
 
     @Transactional(readOnly = true)

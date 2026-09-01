@@ -10,6 +10,7 @@ import java.time.LocalTime;
 @Getter
 @Builder
 public class HistoryRecordItem {
+    private Long sessionId;
     private LocalDate date;
     private LocalTime time;
     private Integer score;
