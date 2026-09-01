@@ -4,9 +4,11 @@ import com.habitooth.backend.domain.common.type.RiskLevel;
 import com.habitooth.backend.domain.llm.dto.LlmIssueInput;
 import com.habitooth.backend.domain.llm.dto.LlmPrevIssueInput;
 import com.habitooth.backend.domain.llm.dto.LlmReportResult;
+import com.habitooth.backend.domain.llm.dto.LlmZoneInput;
 import com.habitooth.backend.domain.llm.dto.eeve.EeveIssue;
 import com.habitooth.backend.domain.llm.dto.eeve.EeveManagementItem;
 import com.habitooth.backend.domain.llm.dto.eeve.EeveReportRequest;
+import com.habitooth.backend.domain.llm.dto.eeve.EeveZone;
 import com.habitooth.backend.domain.llm.dto.eeve.EeveReportResponse;
 import com.habitooth.backend.domain.llm.dto.eeve.EeveReportResult;
 import com.habitooth.backend.domain.llm.dto.eeve.EeveRiskDetailItem;
@@ -34,10 +36,15 @@ public class EeveHttpClient implements LlmReportClient {
     }
 
     @Override
-    public LlmReportResult generateReport(List<LlmIssueInput> issues, List<LlmPrevIssueInput> prevIssues) {
+    public LlmReportResult generateReport(
+            List<LlmZoneInput> zones,
+            List<LlmIssueInput> teeth,
+            List<LlmPrevIssueInput> prevTeeth
+    ) {
         EeveReportRequest request = EeveReportRequest.builder()
-                .issues(convertIssues(issues))
-                .prevIssues(convertPrevIssues(prevIssues))
+                .zones(convertZones(zones))
+                .teeth(convertTeeth(teeth))
+                .prevTeeth(convertPrevTeeth(prevTeeth))
                 .build();
 
         EeveReportResponse response = callEeve(
@@ -62,23 +69,41 @@ public class EeveHttpClient implements LlmReportClient {
         return convertToResult(response.getResult());
     }
 
-    private List<EeveIssue> convertIssues(List<LlmIssueInput> issues) {
-        return issues.stream()
-                .map(i -> EeveIssue.builder()
-                        .toothNumber(i.getToothNumber())
-                        .lesionType(i.getLesionType().name())
-                        .confidence(i.getConfidence())
-                        .riskLevel(i.getRiskLevel().name())
+    private List<EeveZone> convertZones(List<LlmZoneInput> zones) {
+        if (zones == null) {
+            return null;
+        }
+
+        return zones.stream()
+                .map(z -> EeveZone.builder()
+                        .viewType(z.getViewType() == null ? null : z.getViewType().name())
+                        .zoneScore(z.getZoneScore())
+                        .zoneValid(z.getZoneValid())
+                        .detectedToothCount(z.getDetectedToothCount())
+                        .totalCalculusRatio(z.getTotalCalculusRatio())
+                        .totalPlaqueRatio(z.getTotalPlaqueRatio())
                         .build())
                 .toList();
     }
 
-    private List<List<Object>> convertPrevIssues(List<LlmPrevIssueInput> prevIssues) {
-        if (prevIssues == null) {
+    private List<EeveIssue> convertTeeth(List<LlmIssueInput> teeth) {
+        return teeth.stream()
+                .map(t -> EeveIssue.builder()
+                        .toothNumber(t.getToothNumber())
+                        .lesionType(t.getLesionType().name())
+                        .areaRatio(t.getAreaRatio())
+                        .toothScore(t.getToothScore())
+                        .riskLevel(t.getRiskLevel() == null ? null : t.getRiskLevel().name())
+                        .build())
+                .toList();
+    }
+
+    private List<List<Object>> convertPrevTeeth(List<LlmPrevIssueInput> prevTeeth) {
+        if (prevTeeth == null) {
             return null;
         }
 
-        return prevIssues.stream()
+        return prevTeeth.stream()
                 .map(p -> List.<Object>of(p.getToothNumber(), p.getLesionType().name()))
                 .toList();
     }

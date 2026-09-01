@@ -78,6 +78,20 @@ public class ReportController {
     }
 
     @Operation(
+            summary = "세션 LLM 구강 관리 리포트 조회",
+            description = "이미 생성되어 저장된 LLM 리포트를 재생성 없이 조회합니다. EEVE 서버를 호출하지 않아 빠릅니다. " +
+                    "아직 생성된 적 없는 세션이면 404를 반환합니다."
+    )
+    @GetMapping("/scan-sessions/{sessionId}/llm-report")
+    public ApiResponse<LlmReportResponse> getLlmReport(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
+            @PathVariable Long sessionId
+    ) {
+        LlmReportResponse response = llmReportService.getSessionLlmReport(userDetails.getUserId(), sessionId);
+        return ApiResponse.success(response);
+    }
+
+    @Operation(
             summary = "세션 LLM 구강 관리 리포트 생성",
             description = "세션에서 검출된 이슈(치석/치태 + 치아번호 + 위험도)를 기반으로 EEVE LLM 서버(:8001)를 호출해 " +
                     "riskDetail/management 리포트를 생성하고 저장합니다. LLM 응답이 수 분 걸릴 수 있습니다."

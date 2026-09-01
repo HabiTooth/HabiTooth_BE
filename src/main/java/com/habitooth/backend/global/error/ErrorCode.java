@@ -74,6 +74,7 @@ public enum ErrorCode {
     LLM_SERVER_RESPONSE_ERROR(HttpStatus.BAD_GATEWAY, "LLM5002", "LLM 서버 응답 처리 중 오류가 발생했습니다."),
     LLM_REPORT_GENERATION_FAILED(HttpStatus.BAD_GATEWAY, "LLM5003", "LLM 리포트 생성에 실패했습니다."),
     LLM_REPORT_RESULT_EMPTY(HttpStatus.BAD_GATEWAY, "LLM5004", "LLM 리포트 결과가 비어 있습니다."),
+    LLM_REPORT_NOT_FOUND(HttpStatus.NOT_FOUND, "LLM4001", "생성된 LLM 리포트가 없습니다. 먼저 리포트를 생성해주세요."),
 
     // Habit
     HABIT_FUTURE_DATE(HttpStatus.BAD_REQUEST, "HABIT4001", "미래 날짜의 습관은 기록할 수 없습니다."),
