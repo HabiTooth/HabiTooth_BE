@@ -30,25 +30,25 @@ public class HistoryController {
 
     private final HistoryService historyService;
 
-    @Operation(summary = "최근 분석 결과 조회", description = "가장 최근 완료 세션의 점수, 위험도, 이전 대비 점수 등락을 반환합니다.")
+    @Operation(summary = "최근 분석 결과 조회", description = "가장 최근 완료 세션의 세션 ID, 점수, 위험도, 이전 대비 점수 등락을 반환합니다.")
     @GetMapping("/today")
     public ApiResponse<HistoryTodayResponse> getToday(@AuthenticationPrincipal CustomUserDetails userDetails) {
         return ApiResponse.success(historyService.getToday(userDetails.getUserId()));
     }
 
-    @Operation(summary = "점수 변화 추이 조회", description = "최근 완료 세션 최대 4개의 점수를 시간순으로 반환합니다.")
+    @Operation(summary = "점수 변화 추이 조회", description = "최근 완료 세션 최대 4개의 세션 ID와 점수를 시간순으로 반환합니다.")
     @GetMapping("/graph")
     public ApiResponse<List<HistoryScoreTrendItem>> getScoreTrend(@AuthenticationPrincipal CustomUserDetails userDetails) {
         return ApiResponse.success(historyService.getScoreTrend(userDetails.getUserId()));
     }
 
-    @Operation(summary = "지난 측정 기록 조회", description = "최근 완료 세션 최대 4개의 날짜, 시간, 점수, 위험도를 반환합니다.")
+    @Operation(summary = "지난 측정 기록 조회", description = "최근 완료 세션 최대 4개의 세션 ID, 날짜, 시간, 점수, 위험도를 반환합니다.")
     @GetMapping("/compare")
     public ApiResponse<List<HistoryRecordItem>> getRecords(@AuthenticationPrincipal CustomUserDetails userDetails) {
         return ApiResponse.success(historyService.getRecords(userDetails.getUserId()));
     }
 
-    @Operation(summary = "기록 이력 전체 목록 조회", description = "기간(1/3/6개월), 점수 구간 필터와 15건 단위 페이지네이션을 적용한 전체 기록 리스트를 반환합니다.")
+    @Operation(summary = "기록 이력 전체 목록 조회", description = "기간(1/3/6개월), 점수 구간 필터와 15건 단위 페이지네이션을 적용한 전체 기록 리스트를 반환합니다. 각 항목에 세션 ID를 포함합니다.")
     @GetMapping("/list")
     public ApiResponse<HistoryListResponse> getList(
             @AuthenticationPrincipal CustomUserDetails userDetails,

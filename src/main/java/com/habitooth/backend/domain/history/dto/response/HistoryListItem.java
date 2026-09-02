@@ -9,6 +9,7 @@ import java.time.LocalDate;
 @Getter
 @Builder
 public class HistoryListItem {
+    private Long sessionId;
     private LocalDate date;
     private Integer score;
     private RiskLevel plaqueRiskLevel;

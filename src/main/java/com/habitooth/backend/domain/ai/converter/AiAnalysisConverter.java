@@ -9,6 +9,7 @@ import com.habitooth.backend.domain.ai.dto.response.ToothStatusResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisDetectedIssue;
 import com.habitooth.backend.domain.ai.entity.AnalysisResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
+import com.habitooth.backend.domain.ai.service.ScoreCalculator;
 import com.habitooth.backend.domain.ai.type.AnalysisStatus;
 import com.habitooth.backend.domain.scan.entity.ScanImage;
 import com.habitooth.backend.global.error.ErrorCode;
@@ -23,23 +24,12 @@ public class AiAnalysisConverter {
 
     private static final ObjectMapper objectMapper = new ObjectMapper();
 
-    private static final double DAMAGE_K = 3.0;
-
-    private static final int MIN_VALID_TEETH = 3;
-
-    /**
-     * 점수 산식 버전. FastAPI 가 주는 값이 아니라 Spring 점수 스키마 버전이다.
-     * AiAnalysisService.SCORE_VERSION 과 반드시 같은 값을 유지할 것.
-     */
-    private static final String SCORE_VERSION = "v2.1";
-
     public static AnalysisResult toAnalysisResult(
             ScanImage scanImage,
             AiAnalyzeResponse response
     ) {
         // FastAPI 는 구역 점수를 주지 않으므로 치아별 toothScore 로부터 합성한다.
-        // (AiAnalysisService.computeZoneScore 와 동일 산식)
-        Double zoneScore = computeZoneScore(response.getToothStatuses());
+        Double zoneScore = ScoreCalculator.zoneScore(response.getToothStatuses());
         boolean zoneValid = zoneScore != null;
  
         AnalysisResult analysisResult = AnalysisResult.builder()
@@ -50,7 +40,7 @@ public class AiAnalysisConverter {
                 .zoneScore(zoneScore)
                 .zoneValid(zoneValid)
                 .detectedToothCount(response.getDetectedToothCount())
-                .scoreVersion(SCORE_VERSION)
+                .scoreVersion(ScoreCalculator.SCORE_VERSION)
                 .totalCalculusRatio(response.getTotalCalculusRatio())
                 .totalPlaqueRatio(response.getTotalPlaqueRatio())
                 .recommendation(response.getRecommendation())
@@ -72,37 +62,18 @@ public class AiAnalysisConverter {
         return analysisResult;
     }
 
-    private static AnalysisToothArea toAnalysisToothArea(ToothStatusResult  result) {
+    private static AnalysisToothArea toAnalysisToothArea(ToothStatusResult result) {
         return AnalysisToothArea.builder()
                 .toothNumber(result.getToothNumber())
                 .templateRegionId(result.getTemplateRegionId())
                 .lesionType(result.getLesionType())
                 .areaRatio(result.getAreaRatio())
-                .toothScore(computeToothScore(result.getAreaRatio()))
+                .toothScore(ScoreCalculator.toothScore(result.getAreaRatio()))
                 .riskLevel(result.getRiskLevel())
                 .build();
     }
 
-    private static Double computeToothScore(Double areaRatio) {
-        if (areaRatio == null) {
-            return 100.0;
-        }
-        return Math.max(0.0, 100.0 - DAMAGE_K * areaRatio);
-    }
-
-    private static Double computeZoneScore(List<ToothStatusResult> toothStatuses) {
-        if (toothStatuses == null || toothStatuses.size() < MIN_VALID_TEETH) {
-            return null;
-        }
-        double[] scores = toothStatuses.stream()
-                .mapToDouble(t -> computeToothScore(t.getAreaRatio()))
-                .toArray();
-        double avg = java.util.Arrays.stream(scores).average().orElse(0.0);
-        double min = java.util.Arrays.stream(scores).min().orElse(0.0);
-        return Math.round((0.7 * avg + 0.3 * min) * 10) / 10.0;
-    }
-
-     private static AnalysisDetectedIssue toAnalysisDetectedIssue(DetectedIssueResult result) {
+    private static AnalysisDetectedIssue toAnalysisDetectedIssue(DetectedIssueResult result) {
         return AnalysisDetectedIssue.builder()
                 .toothNumber(result.getToothNumber())
                 .templateRegionId(result.getTemplateRegionId())

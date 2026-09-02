@@ -52,6 +52,7 @@ public class HistoryService {
         }
 
         return HistoryTodayResponse.builder()
+                .sessionId(current.getId())
                 .date(current.getStartedAt().toLocalDate())
                 .time(current.getStartedAt().toLocalTime())
                 .score(currentScore)
@@ -68,6 +69,7 @@ public class HistoryService {
         for (ScanSession session : recent4) {
             int score = calcAvgScore(getAnalysisResults(session.getId()));
             items.add(HistoryScoreTrendItem.builder()
+                    .sessionId(session.getId())
                     .date(session.getStartedAt().toLocalDate())
                     .score(score)
                     .build());
@@ -86,6 +88,7 @@ public class HistoryService {
         for (ScanSession session : recent4) {
             List<AnalysisResult> results = getAnalysisResults(session.getId());
             items.add(HistoryRecordItem.builder()
+                    .sessionId(session.getId())
                     .date(session.getStartedAt().toLocalDate())
                     .time(session.getStartedAt().toLocalTime())
                     .score(calcAvgScore(results))
@@ -108,6 +111,7 @@ public class HistoryService {
             if (!scoreFilter.matches(score)) continue;
 
             filtered.add(HistoryListItem.builder()
+                    .sessionId(session.getId())
                     .date(session.getStartedAt().toLocalDate())
                     .score(score)
                     .plaqueRiskLevel(calcRiskLevel(results, LesionType.PLAQUE))

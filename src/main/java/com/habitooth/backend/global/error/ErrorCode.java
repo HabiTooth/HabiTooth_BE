@@ -73,7 +73,13 @@ public enum ErrorCode {
     LLM_SERVER_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "LLM5001", "LLM 서버에 연결할 수 없습니다."),
     LLM_SERVER_RESPONSE_ERROR(HttpStatus.BAD_GATEWAY, "LLM5002", "LLM 서버 응답 처리 중 오류가 발생했습니다."),
     LLM_REPORT_GENERATION_FAILED(HttpStatus.BAD_GATEWAY, "LLM5003", "LLM 리포트 생성에 실패했습니다."),
-    LLM_REPORT_RESULT_EMPTY(HttpStatus.BAD_GATEWAY, "LLM5004", "LLM 리포트 결과가 비어 있습니다.");
+    LLM_REPORT_RESULT_EMPTY(HttpStatus.BAD_GATEWAY, "LLM5004", "LLM 리포트 결과가 비어 있습니다."),
+    LLM_REPORT_NOT_FOUND(HttpStatus.NOT_FOUND, "LLM4001", "생성된 LLM 리포트가 없습니다. 먼저 리포트를 생성해주세요."),
+
+    // Habit
+    HABIT_FUTURE_DATE(HttpStatus.BAD_REQUEST, "HABIT4001", "미래 날짜의 습관은 기록할 수 없습니다."),
+    HABIT_INVALID_DATE_RANGE(HttpStatus.BAD_REQUEST, "HABIT4002", "조회 기간이 올바르지 않습니다."),
+    HABIT_RANGE_TOO_LARGE(HttpStatus.BAD_REQUEST, "HABIT4003", "습관 기록 조회 기간은 최대 366일까지 가능합니다."),
     ;
 
     private final HttpStatus status;

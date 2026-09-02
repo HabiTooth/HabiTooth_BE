@@ -29,7 +29,7 @@ public class ReportToothAreaResponse {
     @Schema(description = "치아 표면 구분 (OUTER/INNER)")
     private SurfaceType surfaceType;
  
-    @Schema(description = "촬영 구역", example = "UPPER_CENTER")
+    @Schema(description = "촬영 구역", example = "UPPER_FRONT")
     private ViewType viewType;
     
     @Schema(description = "대표 병변 종류. 병변 없으면 null", example = "CALCULUS", nullable = true)

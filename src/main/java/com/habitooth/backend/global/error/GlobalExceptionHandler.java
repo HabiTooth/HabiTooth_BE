@@ -2,11 +2,14 @@ package com.habitooth.backend.global.error;
 
 import com.habitooth.backend.global.common.ApiResponse;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -45,6 +48,36 @@ public class GlobalExceptionHandler {
                         errorCode.getMessage(),
                         errors
                 ));
+    }
+
+    /** 요청 본문 파싱 실패(잘못된 JSON, 알 수 없는 enum 값 등) 처리 */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNotReadableException(HttpMessageNotReadableException e) {
+        ErrorCode errorCode = ErrorCode._BAD_REQUEST;
+
+        return ResponseEntity
+                .status(errorCode.getStatus())
+                .body(ApiResponse.fail(errorCode.getCode(), "요청 본문을 해석할 수 없습니다."));
+    }
+
+    /** 쿼리/경로 파라미터 타입 불일치(예: 잘못된 날짜 형식) 처리 */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiResponse<Void>> handleTypeMismatchException(MethodArgumentTypeMismatchException e) {
+        ErrorCode errorCode = ErrorCode._BAD_REQUEST;
+
+        return ResponseEntity
+                .status(errorCode.getStatus())
+                .body(ApiResponse.fail(errorCode.getCode(), "'" + e.getName() + "' 파라미터 형식이 올바르지 않습니다."));
+    }
+
+    /** 필수 쿼리 파라미터 누락 처리 */
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMissingParamException(MissingServletRequestParameterException e) {
+        ErrorCode errorCode = ErrorCode._BAD_REQUEST;
+
+        return ResponseEntity
+                .status(errorCode.getStatus())
+                .body(ApiResponse.fail(errorCode.getCode(), "'" + e.getParameterName() + "' 파라미터가 필요합니다."));
     }
 
     /** 지원하지 않는 HTTP Method 요청 처리 */
