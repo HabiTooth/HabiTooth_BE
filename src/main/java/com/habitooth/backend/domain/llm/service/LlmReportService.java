@@ -1,7 +1,9 @@
 package com.habitooth.backend.domain.llm.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.habitooth.backend.domain.ai.entity.AnalysisResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
 import com.habitooth.backend.domain.ai.repository.AnalysisResultRepository;
 import com.habitooth.backend.domain.common.type.ScanSessionStatus;
@@ -9,6 +11,7 @@ import com.habitooth.backend.domain.llm.client.LlmReportClient;
 import com.habitooth.backend.domain.llm.dto.LlmIssueInput;
 import com.habitooth.backend.domain.llm.dto.LlmPrevIssueInput;
 import com.habitooth.backend.domain.llm.dto.LlmReportResult;
+import com.habitooth.backend.domain.llm.dto.LlmZoneInput;
 import com.habitooth.backend.domain.llm.dto.response.LlmReportResponse;
 import com.habitooth.backend.domain.llm.entity.LlmReport;
 import com.habitooth.backend.domain.llm.entity.LlmReportLog;
@@ -18,6 +21,7 @@ import com.habitooth.backend.domain.scan.entity.ScanSession;
 import com.habitooth.backend.domain.scan.repository.ScanSessionRepository;
 import com.habitooth.backend.global.error.ErrorCode;
 import com.habitooth.backend.global.error.handler.AiAnalysisHandler;
+import com.habitooth.backend.global.error.handler.LlmReportHandler;
 import com.habitooth.backend.global.error.handler.ScanHandler;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,6 +29,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @Service
@@ -46,14 +51,20 @@ public class LlmReportService {
             throw new AiAnalysisHandler(ErrorCode.FORBIDDEN);
         }
 
-        List<LlmIssueInput> issues = toLlmIssues(latestToothAreas(sessionId));
-        List<LlmPrevIssueInput> prevIssues = resolvePrevIssues(session);
+        List<AnalysisResult> latestResults = analysisResultRepository.findLatestSuccessBySessionId(sessionId);
+        List<LlmZoneInput> zones = toLlmZones(latestResults);
+        List<LlmIssueInput> teeth = toLlmIssues(toothAreasOf(latestResults));
+        List<LlmPrevIssueInput> prevTeeth = resolvePrevIssues(session);
 
-        String requestJson = toJson(new Object[]{issues, prevIssues});
+        String requestJson = toJson(Map.of(
+                "zones", zones,
+                "teeth", teeth,
+                "prevTeeth", prevTeeth == null ? List.of() : prevTeeth
+        ));
 
         LlmReportResult result;
         try {
-            result = llmReportClient.generateReport(issues, prevIssues);
+            result = llmReportClient.generateReport(zones, teeth, prevTeeth);
         } catch (RuntimeException e) {
             saveLog(sessionId, false, requestJson, null, e.getMessage());
             throw e;
@@ -61,6 +72,30 @@ public class LlmReportService {
 
         saveLog(sessionId, true, requestJson, toJson(result), null);
         saveOrUpdateReport(sessionId, result);
+
+        return toResponse(sessionId, result);
+    }
+
+    /**
+     * 저장된 LLM 리포트를 재생성 없이 조회한다. {@link #generateSessionLlmReport} 와 달리
+     * EEVE 서버를 호출하지 않고 {@code llm_report} 테이블만 읽는다.
+     */
+    @Transactional(readOnly = true)
+    public LlmReportResponse getSessionLlmReport(Long userId, Long sessionId) {
+        ScanSession session = scanSessionRepository.findById(sessionId)
+                .orElseThrow(() -> new ScanHandler(ErrorCode.SESSION_NOT_FOUND));
+        if (!session.getUserId().equals(userId)) {
+            throw new AiAnalysisHandler(ErrorCode.FORBIDDEN);
+        }
+
+        LlmReport llmReport = llmReportRepository.findByScanSessionId(sessionId)
+                .orElseThrow(() -> new LlmReportHandler(ErrorCode.LLM_REPORT_NOT_FOUND));
+
+        LlmReportResult result = LlmReportResult.builder()
+                .riskDetail(fromJson(llmReport.getRiskDetailJson(), new TypeReference<List<LlmReportResult.RiskDetailItem>>() {}))
+                .management(fromJson(llmReport.getManagementJson(), new TypeReference<List<LlmReportResult.ManagementItem>>() {}))
+                .disclaimer(llmReport.getDisclaimer())
+                .build();
 
         return toResponse(sessionId, result);
     }
@@ -77,8 +112,26 @@ public class LlmReportService {
      * AnalysisToothArea 만 사용한다. AnalysisDetectedIssue.confidence 는 위험도로 쓰지 않는다.
      */
     private List<AnalysisToothArea> latestToothAreas(Long sessionId) {
-        return analysisResultRepository.findLatestSuccessBySessionId(sessionId).stream()
+        return toothAreasOf(analysisResultRepository.findLatestSuccessBySessionId(sessionId));
+    }
+
+    private List<AnalysisToothArea> toothAreasOf(List<AnalysisResult> results) {
+        return results.stream()
                 .flatMap(result -> result.getToothAreas().stream())
+                .toList();
+    }
+
+    /** 구역별 최신 SUCCESS 결과 → LLM 서버 zones 입력. */
+    private List<LlmZoneInput> toLlmZones(List<AnalysisResult> results) {
+        return results.stream()
+                .map(r -> LlmZoneInput.builder()
+                        .viewType(r.getViewType())
+                        .zoneScore(r.getZoneScore())
+                        .zoneValid(r.getZoneValid())
+                        .detectedToothCount(r.getDetectedToothCount())
+                        .totalCalculusRatio(r.getTotalCalculusRatio())
+                        .totalPlaqueRatio(r.getTotalPlaqueRatio())
+                        .build())
                 .toList();
     }
 
@@ -88,6 +141,8 @@ public class LlmReportService {
                 .map(area -> LlmIssueInput.builder()
                         .toothNumber(area.getToothNumber())
                         .lesionType(area.getLesionType())
+                        .areaRatio(area.getAreaRatio())
+                        .toothScore(area.getToothScore())
                         .riskLevel(area.getRiskLevel())
                         .build())
                 .toList();
@@ -160,6 +215,15 @@ public class LlmReportService {
         } catch (JsonProcessingException e) {
             log.warn("LLM 리포트 로그 직렬화 실패", e);
             return "{}";
+        }
+    }
+
+    private <T> T fromJson(String json, TypeReference<T> typeReference) {
+        try {
+            return objectMapper.readValue(json, typeReference);
+        } catch (JsonProcessingException e) {
+            log.error("저장된 LLM 리포트 역직렬화 실패", e);
+            throw new LlmReportHandler(ErrorCode.LLM_SERVER_RESPONSE_ERROR);
         }
     }
 }
