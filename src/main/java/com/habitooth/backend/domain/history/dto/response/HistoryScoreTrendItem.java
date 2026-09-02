@@ -8,6 +8,7 @@ import java.time.LocalDate;
 @Getter
 @Builder
 public class HistoryScoreTrendItem {
+    private Long sessionId;
     private LocalDate date;
     private Integer score;
 }
