@@ -8,4 +8,5 @@ public interface UserRepository extends JpaRepository<User, Long> {
     // 이메일 중복 가입 확인 메서드
     boolean existsByEmail(String email);
     Optional<User> findByEmail(String email);
+    boolean existsByIdAndToothProfileSetAtIsNotNull(Long id);
 }

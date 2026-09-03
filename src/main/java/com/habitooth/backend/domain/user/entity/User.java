@@ -44,6 +44,9 @@ public class User {
     @Column(name = "report_notification_enabled", nullable = false)
     private boolean reportNotificationEnabled = true;
 
+    @Column(name = "tooth_profile_set_at")
+    private LocalDateTime toothProfileSetAt;
+
     @CreatedDate
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
@@ -67,5 +70,13 @@ public class User {
     public void updateNotification(boolean pushNotificationEnabled, boolean reportNotificationEnabled) {
         this.pushNotificationEnabled = pushNotificationEnabled;
         this.reportNotificationEnabled = reportNotificationEnabled;
+    }
+
+    public void markToothProfileSet(LocalDateTime at) {
+        this.toothProfileSetAt = at;
+    }
+
+    public boolean isToothProfileSet() {
+        return toothProfileSetAt != null;
     }
 }
