@@ -7,8 +7,11 @@ import com.habitooth.backend.domain.mypage.dto.request.NotificationUpdateRequest
 import com.habitooth.backend.domain.mypage.dto.request.ProfileUpdateRequest;
 import com.habitooth.backend.domain.mypage.dto.response.NotificationSettingResponse;
 import com.habitooth.backend.domain.mypage.dto.response.ProfileResponse;
+import com.habitooth.backend.domain.mypage.dto.response.ToothProfileResponse;
 import com.habitooth.backend.domain.scan.repository.ScanSessionRepository;
 import com.habitooth.backend.domain.user.entity.User;
+import com.habitooth.backend.domain.user.entity.UserMissingTooth;
+import com.habitooth.backend.domain.user.repository.UserMissingToothRepository;
 import com.habitooth.backend.domain.user.repository.UserRepository;
 import com.habitooth.backend.global.error.CustomException;
 import com.habitooth.backend.global.error.ErrorCode;
@@ -27,6 +30,7 @@ public class MypageService {
     private final UserRepository userRepository;
     private final UserDeviceRepository userDeviceRepository;
     private final ScanSessionRepository scanSessionRepository;
+    private final UserMissingToothRepository userMissingToothRepository;
 
     public ProfileResponse getProfile(Long userId) {
         return ProfileResponse.from(findUser(userId));
@@ -54,6 +58,25 @@ public class MypageService {
         User user = findUser(userId);
         user.updateNotification(request.pushNotificationEnabled(), request.reportNotificationEnabled());
         return NotificationSettingResponse.from(user);
+    }
+
+    public ToothProfileResponse getToothProfile(Long userId) {
+        User user = findUser(userId);
+        List<Integer> missingTeeth = userMissingToothRepository.findAllByUserId(userId).stream()
+                .map(UserMissingTooth::getToothNumber)
+                .toList();
+        return new ToothProfileResponse(user.isToothProfileSet(), missingTeeth);
+    }
+
+    @Transactional
+    public void replaceToothProfile(Long userId, List<Integer> missingTeeth) {
+        User user = findUser(userId);
+        userMissingToothRepository.deleteAllByUserId(userId);
+        missingTeeth.stream()
+                .distinct()
+                .map(toothNumber -> UserMissingTooth.of(userId, toothNumber))
+                .forEach(userMissingToothRepository::save);
+        user.markToothProfileSet(LocalDateTime.now());
     }
 
     @Transactional

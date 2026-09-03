@@ -3,8 +3,10 @@ package com.habitooth.backend.domain.mypage.controller;
 import com.habitooth.backend.domain.device.dto.DeviceStatusResponse;
 import com.habitooth.backend.domain.mypage.dto.request.NotificationUpdateRequest;
 import com.habitooth.backend.domain.mypage.dto.request.ProfileUpdateRequest;
+import com.habitooth.backend.domain.mypage.dto.request.ToothProfileUpdateRequest;
 import com.habitooth.backend.domain.mypage.dto.response.NotificationSettingResponse;
 import com.habitooth.backend.domain.mypage.dto.response.ProfileResponse;
+import com.habitooth.backend.domain.mypage.dto.response.ToothProfileResponse;
 import com.habitooth.backend.domain.mypage.service.MypageService;
 import com.habitooth.backend.domain.user.security.CustomUserDetails;
 import com.habitooth.backend.global.common.ApiResponse;
@@ -42,6 +44,27 @@ public class MypageController {
             @Valid @RequestBody ProfileUpdateRequest request
     ) {
         return ApiResponse.success(mypageService.updateProfile(userDetails.getUserId(), request));
+    }
+
+    @Operation(summary = "치아 프로필 조회", description = "결손치 설정 여부(isSet)와 결손치 FDI 번호 목록을 반환합니다.")
+    @GetMapping("/tooth-profile")
+    public ApiResponse<ToothProfileResponse> getToothProfile(
+            @AuthenticationPrincipal CustomUserDetails userDetails
+    ) {
+        return ApiResponse.success(mypageService.getToothProfile(userDetails.getUserId()));
+    }
+
+    @Operation(
+            summary = "치아 프로필 등록/수정",
+            description = "결손치 FDI 번호 목록을 통째로 덮어씁니다(토글 단위 X). 결손치가 없으면 빈 배열을 보냅니다."
+    )
+    @PutMapping("/tooth-profile")
+    public ApiResponse<Void> updateToothProfile(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
+            @Valid @RequestBody ToothProfileUpdateRequest request
+    ) {
+        mypageService.replaceToothProfile(userDetails.getUserId(), request.missingTeeth());
+        return ApiResponse.success();
     }
 
     @Operation(summary = "디바이스 연결 상태 조회", description = "사용자에게 등록된 디바이스의 연결 상태를 반환합니다.")

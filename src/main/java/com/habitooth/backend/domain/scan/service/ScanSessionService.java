@@ -13,6 +13,7 @@ import com.habitooth.backend.domain.scan.entity.ScanImage;
 import com.habitooth.backend.domain.scan.entity.ScanSession;
 import com.habitooth.backend.domain.scan.repository.ScanImageRepository;
 import com.habitooth.backend.domain.scan.repository.ScanSessionRepository;
+import com.habitooth.backend.domain.user.repository.UserRepository;
 import com.habitooth.backend.global.error.ErrorCode;
 import com.habitooth.backend.global.error.handler.ScanHandler;
 import lombok.RequiredArgsConstructor;
@@ -35,9 +36,15 @@ public class ScanSessionService {
     private final ScanSessionRepository scanSessionRepository;
     private final ScanImageRepository scanImageRepository;
     private final AnalysisResultRepository analysisResultRepository;
+    private final UserRepository userRepository;
 
     // 1. 세션 생성
     public Long createSession(Long userId, Long deviceId) {
+        // 결손치 프로필 없이 촬영을 시작하면 AI 번호 매핑이 틀어지므로, 13장을 다 찍기 전인
+        // 세션 생성 시점에 미리 막는다(사후에 /analyze 에서 막으면 이미 다 찍은 뒤라 비효율적).
+        if (!userRepository.existsByIdAndToothProfileSetAtIsNotNull(userId)) {
+            throw new ScanHandler(ErrorCode.TOOTH_PROFILE_NOT_SET);
+        }
 
         ScanSession session = ScanSession.create(userId, deviceId);
 
