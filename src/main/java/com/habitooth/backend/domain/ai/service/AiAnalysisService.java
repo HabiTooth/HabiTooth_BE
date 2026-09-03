@@ -13,6 +13,7 @@ import com.habitooth.backend.domain.ai.repository.AnalysisResultRepository;
 import com.habitooth.backend.domain.ai.repository.AnalysisToothAreaRepository;
 import com.habitooth.backend.domain.ai.type.AnalysisStatus;
 import com.habitooth.backend.domain.common.type.LesionType;
+import com.habitooth.backend.domain.common.type.LightType;
 import com.habitooth.backend.domain.common.type.ScanSessionStatus;
 import com.habitooth.backend.domain.common.type.ViewType;
 import com.habitooth.backend.domain.scan.entity.ScanImage;
@@ -20,6 +21,9 @@ import com.habitooth.backend.domain.scan.entity.ScanSession;
 import com.habitooth.backend.domain.scan.repository.ScanImageRepository;
 import com.habitooth.backend.domain.scan.repository.ScanSessionRepository;
 import com.habitooth.backend.domain.scan.service.ScanImageService;
+import com.habitooth.backend.domain.user.entity.UserMissingTooth;
+import com.habitooth.backend.domain.user.repository.UserMissingToothRepository;
+import com.habitooth.backend.domain.user.repository.UserRepository;
 import com.habitooth.backend.global.error.ErrorCode;
 import com.habitooth.backend.global.error.handler.AiAnalysisHandler;
 import com.habitooth.backend.global.error.handler.ScanHandler;
@@ -28,12 +32,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -49,6 +55,8 @@ public class AiAnalysisService {
     private final AnalysisDetectedIssueRepository analysisDetectedIssueRepository;
     private final AnalysisResultRepository analysisResultRepository;
     private final AnalysisToothAreaRepository analysisToothAreaRepository;
+    private final UserRepository userRepository;
+    private final UserMissingToothRepository userMissingToothRepository;
 
     // 점수 산식(치아/구역/세션)은 ScoreCalculator 로 일원화했다.
     private static final String SCORE_VERSION = ScoreCalculator.SCORE_VERSION;
@@ -90,6 +98,56 @@ public class AiAnalysisService {
     }
 
     /**
+     * 촬영 직후 경량 화질/구도 판정. ScanImage/AnalysisResult 등 아무것도 저장하지
+     * 않는다 — 판정 결과만 반환하고 버린다. 정식 저장은 기존 업로드/분석 API가 담당한다.
+     *
+     * <p>fail-open 정책: 이 판정은 촬영 1장(최대 13장)마다 호출되는 보조 안전장치다.
+     * AI 서버가 일시적으로 응답하지 않는다고 매 컷 촬영 자체가 막히면, 사용자는
+     * AI 서버가 복구될 때까지 아예 촬영을 진행할 수 없다 — 그게 이 API가 없던
+     * 기존 플로우보다 더 나쁜 경험이다. 최종 안전망은 여전히 정식 분석
+     * ({@link #analyzeSession})이 담당하므로, AI 서버 연결 실패
+     * (AI_QUALITY_CHECK_UNAVAILABLE)는 "일단 통과"로 넘긴다. 반면 FastAPI가 응답은
+     * 했지만 우리 요청 자체를 거부한 경우(AI_QUALITY_CHECK_INVALID_REQUEST, 예: 알 수
+     * 없는 zone)는 인프라 문제가 아니라 컨트랙트 버그일 가능성이 높으므로 숨기지
+     * 않고 그대로 에러를 전파한다.
+     */
+    @Transactional(readOnly = true)
+    public CaptureQualityResponse checkCaptureQuality(
+            Long userId,
+            Long sessionId,
+            MultipartFile file,
+            ViewType viewType,
+            LightType lightType
+    ) {
+        scanSessionRepository.findByIdAndUserIdAndDeletedAtIsNull(sessionId, userId)
+                .orElseThrow(() -> new ScanHandler(ErrorCode.SESSION_NOT_FOUND));
+
+        List<Integer> missingTeeth = userMissingToothRepository.findAllByUserId(userId).stream()
+                .map(UserMissingTooth::getToothNumber)
+                .toList();
+        String missingTeethCsv = missingTeeth.isEmpty()
+                ? null
+                : missingTeeth.stream().map(String::valueOf).collect(Collectors.joining(","));
+
+        try {
+            return aiAnalysisClient.checkQuality(
+                    file.getResource(),
+                    file.getOriginalFilename(),
+                    viewType,
+                    lightType,
+                    missingTeethCsv
+            );
+        } catch (AiAnalysisHandler e) {
+            if (e.getErrorCode() == ErrorCode.AI_QUALITY_CHECK_UNAVAILABLE) {
+                log.warn("[QUALITY_CHECK] AI 서버 연결 실패로 fail-open 처리. sessionId={}, viewType={}",
+                        sessionId, viewType, e);
+                return CaptureQualityResponse.builder().needsRetake(false).build();
+            }
+            throw e;
+        }
+    }
+
+    /**
      * 세션 단위 AI 분석.
      *
      * @param target 필터링할 병변 타입 (null 이면 전체)
@@ -106,6 +164,12 @@ public class AiAnalysisService {
      */
     @Transactional
     public SessionAnalysisResult analyzeSession(Long userId, Long sessionId, LesionType target) {
+        // 세션 생성 시점에도 막지만, 프로필 없이 분석까지 흘러들어와 결손치를 0개로
+        // 오인해 조용히 잘못된 번호 매핑이 되는 것보다 명시적 에러가 낫다.
+        if (!userRepository.existsByIdAndToothProfileSetAtIsNotNull(userId)) {
+            throw new ScanHandler(ErrorCode.TOOTH_PROFILE_NOT_SET);
+        }
+
         ScanSession session = scanSessionRepository.findById(sessionId)
                 .orElseThrow(() -> new ScanHandler(ErrorCode.SESSION_NOT_FOUND));
 

@@ -50,6 +50,12 @@ public enum ErrorCode {
     AI_ANALYSIS_RESULT_SAVE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR,"AI5010","AI 분석 결과 저장 중 오류가 발생했습니다."),
     AI_RESULT_FETCH_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "AI5011", "AI 상세 분석 결과 조회에 실패했습니다."),
 
+    // Capture Quality Check (촬영 직후 경량 재촬영 판정)
+    AI_QUALITY_CHECK_INVALID_REQUEST(HttpStatus.BAD_REQUEST, "AI4011", "촬영 품질 판정 요청이 올바르지 않습니다."),
+    AI_QUALITY_CHECK_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "AI5012", "촬영 품질 판정 서버에 연결할 수 없습니다."),
+
+    // Tooth Profile
+    TOOTH_PROFILE_NOT_SET(HttpStatus.BAD_REQUEST, "TOOTH_PROFILE_5010", "치아 프로필이 설정되지 않았습니다. 결손치 정보를 먼저 입력해주세요."),
 
     // Device
     DEVICE_NOT_FOUND(HttpStatus.NOT_FOUND, "DEVICE_404", "디바이스를 찾을 수 없습니다."),

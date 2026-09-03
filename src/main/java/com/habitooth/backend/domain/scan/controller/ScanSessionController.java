@@ -1,9 +1,12 @@
 package com.habitooth.backend.domain.scan.controller;
 
+import com.habitooth.backend.domain.ai.dto.response.CaptureQualityResponse;
 import com.habitooth.backend.domain.ai.dto.response.SessionAnalysisResult;
 import com.habitooth.backend.domain.ai.dto.response.SessionAnalyzeResponse;
 import com.habitooth.backend.domain.ai.service.AiAnalysisService;
 import com.habitooth.backend.domain.common.type.LesionType;
+import com.habitooth.backend.domain.common.type.LightType;
+import com.habitooth.backend.domain.common.type.ViewType;
 import com.habitooth.backend.domain.scan.converter.ScanConverter;
 import com.habitooth.backend.domain.scan.dto.request.ScanImageUploadRequestForSession;
 import com.habitooth.backend.domain.scan.dto.response.ScanImageUploadResponse;
@@ -68,6 +71,27 @@ public class ScanSessionController {
         return ApiResponse.success(ScanConverter.toScanImageUploadResponseDTO(scanImage));
     }
 
+
+    @Operation(
+            summary = "촬영 직후 경량 화질 판정",
+            description = "정식 업로드 전에 사진 1장의 블러/구도/치아 검출 품질을 가볍게 판정합니다. " +
+                    "ScanImage 생성, 파일 저장, AnalysisResult 저장 등 아무것도 하지 않으며 판정 결과만 " +
+                    "반환하고 버립니다. needsRetake=true 면 프론트가 그 자리에서 재촬영을 유도하고 " +
+                    "정식 업로드 API를 호출하지 않아야 합니다."
+    )
+    @PostMapping(value = "/{sessionId}/images/quality-check", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<CaptureQualityResponse> checkCaptureQuality(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
+            @PathVariable Long sessionId,
+            @RequestParam MultipartFile file,
+            @RequestParam ViewType viewType,
+            @RequestParam(required = false) LightType lightType
+    ) {
+        CaptureQualityResponse response = aiAnalysisService.checkCaptureQuality(
+                userDetails.getUserId(), sessionId, file, viewType, lightType
+        );
+        return ApiResponse.success(response);
+    }
 
     @Operation(
             summary = "세션 촬영 진행 상태 조회",
