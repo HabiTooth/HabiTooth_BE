@@ -3,12 +3,15 @@ package com.habitooth.backend.domain.ai.client;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiBaseResponse;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiDetectedIssue;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiPoint;
+import com.habitooth.backend.domain.ai.dto.fastapi.FastApiQualityCheckResponse;
+import com.habitooth.backend.domain.ai.dto.fastapi.FastApiQualityDetail;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiReportResponse;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiTaskInitResponse;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiTaskResult;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiTaskResultResponse;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiToothArea;
 import com.habitooth.backend.domain.ai.dto.response.AiAnalyzeResponse;
+import com.habitooth.backend.domain.ai.dto.response.CaptureQualityResponse;
 import com.habitooth.backend.domain.ai.dto.response.DetectedIssueResult;
 import com.habitooth.backend.domain.ai.dto.response.PolygonPoint;
 import com.habitooth.backend.domain.ai.dto.response.ToothAreaResult;
@@ -80,6 +83,86 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
                 taskResultResponse,
                 reportResponse
         );
+    }
+
+    @Override
+    public CaptureQualityResponse checkQuality(
+            Resource imageResource,
+            String filename,
+            ViewType viewType,
+            LightType lightType,
+            String missingTeethCsv
+    ) {
+        MultipartBodyBuilder builder = new MultipartBodyBuilder();
+        builder.part("file", imageResource)
+                .filename(filename)
+                .contentType(MediaType.IMAGE_JPEG);
+        builder.part("zone", viewType.name());
+
+        if (missingTeethCsv != null && !missingTeethCsv.isBlank()) {
+            builder.part("missing_teeth", missingTeethCsv);
+        }
+
+        String fastApiLightType = toFastApiLightType(lightType);
+        if (fastApiLightType != null) {
+            builder.part("light_type", fastApiLightType);
+        }
+
+        // 네트워크 단절/타임아웃/알 수 없는 응답은 전부 AI_QUALITY_CHECK_UNAVAILABLE 로
+        // 수렴시킨다 — 호출부(AiAnalysisService)가 이 코드만 보고 fail-open 여부를 판단한다.
+        FastApiQualityCheckResponse response = callFastApi(
+                () -> aiWebClient.post()
+                        .uri("/api/ai/capture/quality-check")
+                        .contentType(MediaType.MULTIPART_FORM_DATA)
+                        .body(BodyInserters.fromMultipartData(builder.build()))
+                        .retrieve()
+                        .bodyToMono(FastApiQualityCheckResponse.class)
+                        .block(),
+                ErrorCode.AI_QUALITY_CHECK_UNAVAILABLE
+        );
+
+        // isSuccess=false 는 인프라 장애가 아니라 우리 쪽 요청 자체가 잘못됐다는 뜻
+        // (예: 알 수 없는 zone). fail-open 대상이 아니라 그대로 에러로 전파한다.
+        if (!Boolean.TRUE.equals(response.getIsSuccess())) {
+            log.warn("품질 판정 요청이 FastAPI 에서 거부됨. zone={}, message={}", viewType, response.getMessage());
+            throw new AiAnalysisHandler(ErrorCode.AI_QUALITY_CHECK_INVALID_REQUEST);
+        }
+
+        return convertToCaptureQualityResponse(response);
+    }
+
+    private String toFastApiLightType(LightType lightType) {
+        if (lightType == null) {
+            return null;
+        }
+        return switch (lightType) {
+            case WHITE_LIGHT -> "WHITE";
+            case UV_LIGHT -> "UV";
+        };
+    }
+
+    private CaptureQualityResponse convertToCaptureQualityResponse(FastApiQualityCheckResponse response) {
+        CaptureQualityResponse.CaptureQualityResponseBuilder builder = CaptureQualityResponse.builder()
+                .needsRetake(Boolean.TRUE.equals(response.getNeedsRetake()))
+                .reason(response.getReason())
+                .message(response.getMessage());
+
+        FastApiQualityDetail detail = response.getDetail();
+        if (detail != null) {
+            builder.detail(CaptureQualityResponse.QualityDetail.builder()
+                    .blurScore(detail.getBlurScore())
+                    .blurThreshold(detail.getBlurThreshold())
+                    .lightType(detail.getLightType())
+                    .detectedCount(detail.getDetectedCount())
+                    .expectedCount(detail.getExpectedCount())
+                    .meanConfidence(detail.getMeanConfidence())
+                    .minConfidence(detail.getMinConfidence())
+                    .coverageRatio(detail.getCoverageRatio())
+                    .borderTouchingCount(detail.getBorderTouchingCount())
+                    .build());
+        }
+
+        return builder.build();
     }
 
     private String initializeTask() {
