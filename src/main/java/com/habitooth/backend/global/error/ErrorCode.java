@@ -86,6 +86,9 @@ public enum ErrorCode {
     HABIT_FUTURE_DATE(HttpStatus.BAD_REQUEST, "HABIT4001", "미래 날짜의 습관은 기록할 수 없습니다."),
     HABIT_INVALID_DATE_RANGE(HttpStatus.BAD_REQUEST, "HABIT4002", "조회 기간이 올바르지 않습니다."),
     HABIT_RANGE_TOO_LARGE(HttpStatus.BAD_REQUEST, "HABIT4003", "습관 기록 조회 기간은 최대 366일까지 가능합니다."),
+
+    // Notification
+    NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "NOTIFICATION4004", "알림을 찾을 수 없습니다."),
     ;
 
     private final HttpStatus status;
