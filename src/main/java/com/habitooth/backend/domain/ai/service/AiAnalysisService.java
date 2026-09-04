@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.habitooth.backend.domain.ai.client.FastApiAiAnalysisClient;
 import com.habitooth.backend.domain.ai.dto.request.AiAnalyzeRequest;
 import com.habitooth.backend.domain.ai.dto.response.*;
+import com.habitooth.backend.domain.ai.event.SessionAnalyzedEvent;
 import com.habitooth.backend.domain.ai.entity.AnalysisDetectedIssue;
 import com.habitooth.backend.domain.ai.entity.AnalysisResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
@@ -29,6 +30,7 @@ import com.habitooth.backend.global.error.handler.AiAnalysisHandler;
 import com.habitooth.backend.global.error.handler.ScanHandler;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,6 +59,7 @@ public class AiAnalysisService {
     private final AnalysisToothAreaRepository analysisToothAreaRepository;
     private final UserRepository userRepository;
     private final UserMissingToothRepository userMissingToothRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     // 점수 산식(치아/구역/세션)은 ScoreCalculator 로 일원화했다.
     private static final String SCORE_VERSION = ScoreCalculator.SCORE_VERSION;
@@ -320,6 +323,10 @@ public class AiAnalysisService {
         //           scoreService.computeDataConfidence(userId));
 
         session.updateStatus(ScanSessionStatus.COMPLETED);
+
+        // 알림 생성 트리거. AFTER_COMMIT 로 소비되므로 여기서 발행해도 분석 트랜잭션엔 영향 없다.
+        Integer roundedScore = sessionScore == null ? null : (int) Math.round(sessionScore);
+        eventPublisher.publishEvent(new SessionAnalyzedEvent(userId, sessionId, roundedScore));
 
         return SessionAnalysisResult.builder()
                 .imageResults(totalResponses)
