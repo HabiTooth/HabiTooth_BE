@@ -12,6 +12,9 @@ public record ProfileUpdateRequest(
         String name,
 
         @Schema(description = "생년월일", example = "1995-03-15")
-        LocalDate birthDate
+        LocalDate birthDate,
+
+        @Schema(description = "마지막 치과 방문일", example = "2026-03-01")
+        LocalDate lastDentalVisitAt
 ) {
 }
