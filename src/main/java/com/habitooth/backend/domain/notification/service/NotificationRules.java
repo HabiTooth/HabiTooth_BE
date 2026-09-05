@@ -6,6 +6,7 @@ import com.habitooth.backend.domain.notification.dto.NotificationCommand;
 import com.habitooth.backend.domain.notification.type.NotificationType;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Set;
 
@@ -16,7 +17,9 @@ import java.util.Set;
 public final class NotificationRules {
 
     public static final int REMIND_AFTER_DAYS = 3;
+    public static final int CHECKUP_INTERVAL_DAYS = 182;
     private static final Set<Integer> STREAK_MILESTONES = Set.of(3, 7, 14, 30, 100);
+    private static final DateTimeFormatter YEAR_MONTH = DateTimeFormatter.ofPattern("yyyy-MM");
 
     private NotificationRules() {
     }
@@ -86,6 +89,17 @@ public final class NotificationRules {
                 "꾸준히 기록하면 변화가 더 잘 보여요.",
                 "/streak",
                 "STREAK:" + days
+        );
+    }
+
+    /** CHECKUP — 마지막 치과 방문 이후 경과일. 호출 측에서 {@code days >= CHECKUP_INTERVAL_DAYS} 를 보장한다. */
+    public static NotificationCommand checkupDue(int days, LocalDate today) {
+        return new NotificationCommand(
+                NotificationType.CHECKUP,
+                "정기 검진 받을 때가 됐어요",
+                "마지막 치과 방문이 " + (days / 30) + "개월 전이에요.",
+                "/clinics",
+                "CHECKUP:" + today.format(YEAR_MONTH)
         );
     }
 

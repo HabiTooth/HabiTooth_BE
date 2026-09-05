@@ -77,6 +77,19 @@ class NotificationRulesTest {
     }
 
     @Test
+    @DisplayName("CHECKUP - 경과 개월 수 문구 + dedupe=CHECKUP:{yyyy-MM}")
+    void checkupDue() {
+        LocalDate today = LocalDate.of(2026, 9, 4);
+        NotificationCommand c = NotificationRules.checkupDue(200, today);
+
+        assertThat(c.type()).isEqualTo(NotificationType.CHECKUP);
+        assertThat(c.title()).isEqualTo("정기 검진 받을 때가 됐어요");
+        assertThat(c.body()).isEqualTo("마지막 치과 방문이 6개월 전이에요.");
+        assertThat(c.link()).isEqualTo("/clinics");
+        assertThat(c.dedupeKey()).isEqualTo("CHECKUP:2026-09");
+    }
+
+    @Test
     @DisplayName("STREAK - 마일스톤만 생성 (3·7·14·30·100)")
     void streak_milestonesOnly() {
         assertThat(NotificationRules.streakReached(3)).isNotNull();
