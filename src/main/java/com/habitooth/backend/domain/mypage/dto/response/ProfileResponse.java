@@ -23,12 +23,16 @@ public class ProfileResponse {
     @Schema(description = "생년월일", example = "1995-03-15")
     private LocalDate birthDate;
 
+    @Schema(description = "마지막 치과 방문일", example = "2026-03-01")
+    private LocalDate lastDentalVisitAt;
+
     public static ProfileResponse from(User user) {
         return ProfileResponse.builder()
                 .userId(user.getId())
                 .email(user.getEmail())
                 .name(user.getName())
                 .birthDate(user.getBirthDate())
+                .lastDentalVisitAt(user.getLastDentalVisitAt())
                 .build();
     }
 }

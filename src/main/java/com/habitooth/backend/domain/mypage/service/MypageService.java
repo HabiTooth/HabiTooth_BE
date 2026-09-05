@@ -39,7 +39,7 @@ public class MypageService {
     @Transactional
     public ProfileResponse updateProfile(Long userId, ProfileUpdateRequest request) {
         User user = findUser(userId);
-        user.updateProfile(request.name(), request.birthDate());
+        user.updateProfile(request.name(), request.birthDate(), request.lastDentalVisitAt());
         return ProfileResponse.from(user);
     }
 

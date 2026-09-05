@@ -34,6 +34,9 @@ public class User {
     @Column(name = "birth_date")
     private LocalDate birthDate;
 
+    @Column(name = "last_dental_visit_at")
+    private LocalDate lastDentalVisitAt;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private SocialProvider provider;
@@ -62,9 +65,10 @@ public class User {
         this.reportNotificationEnabled = true;
     }
 
-    public void updateProfile(String name, LocalDate birthDate) {
+    public void updateProfile(String name, LocalDate birthDate, LocalDate lastDentalVisitAt) {
         this.name = name;
         this.birthDate = birthDate;
+        this.lastDentalVisitAt = lastDentalVisitAt;
     }
 
     public void updateNotification(boolean pushNotificationEnabled, boolean reportNotificationEnabled) {
