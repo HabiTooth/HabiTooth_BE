@@ -31,7 +31,8 @@ public class DetectedIssueResult {
     @Schema(description = "탐지 유형", example = "CALCULUS")
     private LesionType lesionType;
 
-    @Schema(description = "탐지 confidence", example = "0.87")
+    @Schema(description = "탐지 confidence. UV 형광 기반 치태 영역은 신뢰도가 없어 null",
+            example = "0.87", nullable = true)
     private Double confidence;
 
     @Schema(description = "위험 단계", example = "CAUTION")

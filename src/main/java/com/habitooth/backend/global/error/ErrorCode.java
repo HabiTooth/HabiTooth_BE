@@ -43,6 +43,7 @@ public enum ErrorCode {
     AI_PREPROCESS_FAILED(HttpStatus.BAD_GATEWAY, "AI5004", "AI 이미지 전처리에 실패했습니다."),
     AI_TOOTH_AREA_FAILED(HttpStatus.BAD_GATEWAY, "AI5005", "AI 치아 영역 분석에 실패했습니다."),
     AI_CALCULUS_FAILED(HttpStatus.BAD_GATEWAY, "AI5006", "AI 치석 분석에 실패했습니다."),
+    AI_PLAQUE_FAILED(HttpStatus.BAD_GATEWAY, "AI5013", "AI 치태 분석에 실패했습니다."),
     AI_REPORT_FAILED(HttpStatus.BAD_GATEWAY, "AI5007", "AI 리포트 생성에 실패했습니다."),
 
     AI_TOOTH_AREA_EMPTY(HttpStatus.BAD_GATEWAY, "AI5008", "치아 영역이 검출되지 않았습니다. 재촬영이 필요합니다."),

@@ -12,4 +12,7 @@ public class FastApiResultData {
     private Integer totalScore;
     private FastApiSummary summary;
     private List<FastApiToothStatus> toothStatuses;
+
+    /** UV 형광 치태 분석을 돌린 경우에만 채워진다. 미실행 시 빈 배열. */
+    private List<FastApiFluorescenceToothStatus> fluorescenceToothStatuses;
 }
