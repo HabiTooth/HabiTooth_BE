@@ -1,0 +1,25 @@
+package com.habitooth.backend.domain.ai.dto.fastapi;
+
+import java.util.List;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+/**
+ * UV 형광 기반 치아별 치태 분석 결과 (/api/ai/predict/plaque-fluorescence).
+ *
+ * <p>모델 기반 {@link FastApiToothStatus} 와 달리 riskLevel 을 주지 않으므로
+ * Spring 이 {@code plaqueRatio} 로부터 직접 판정한다.
+ * {@code skipped=true} 는 치아 픽셀이 너무 적어 비율 산출이 불가능했다는 뜻이라
+ * 채점 대상에서 제외해야 한다(비율 0% 인 정상 치아와 구분됨).
+ */
+@Getter
+@NoArgsConstructor
+public class FastApiFluorescenceToothStatus {
+    private Integer areaId;
+    private Integer toothNumber;
+    private Double plaqueRatio;
+    private Integer pixelCount;
+    private Integer flaggedPixels;
+    private Boolean skipped;
+    private List<FastApiPlaqueRegion> plaqueRegions;
+}

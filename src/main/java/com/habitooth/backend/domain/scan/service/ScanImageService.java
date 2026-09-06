@@ -1,5 +1,7 @@
 package com.habitooth.backend.domain.scan.service;
 
+import com.habitooth.backend.domain.common.type.LightType;
+import com.habitooth.backend.domain.common.type.ViewType;
 import com.habitooth.backend.domain.scan.converter.ScanConverter;
 import com.habitooth.backend.domain.scan.dto.request.ScanImageUploadRequest;
 import com.habitooth.backend.domain.scan.dto.request.ScanImageUploadRequestForSession;
@@ -45,7 +47,11 @@ public class ScanImageService {
         ScanSession savedSession = scanSessionRepository.save(scanSession);
 
         String directory = "scan/" + savedSession.getId();
-        String imageUrl = imageStorage.store(file, directory);
+        String imageUrl = imageStorage.store(
+                file,
+                directory,
+                imageFilenamePrefix(request.getRegion(), request.getImageType())
+        );
 
         ScanImage scanImage = ScanConverter.toScanImage(
                 savedSession,
@@ -64,15 +70,16 @@ public class ScanImageService {
                 log.info("[IMAGE_METADATA] 가로: {}, 세로: {} 정밀 확보 성공", width, height);
             } else {
                 // 이미지 스트림이 오염되었거나 미지원 포맷일 때 기본 해상도로 Fallback 처리
-                log.warn("[IMAGE_WARN] ImageIO 파싱 실패(Null). 기본 해상도(1920x1080)로 대체합니다. 파일명: {}", file.getOriginalFilename());
-                scanImage.setWidth(1920);
-                scanImage.setHeight(1080);
+                log.warn("[IMAGE_WARN] ImageIO 파싱 실패(Null). 기본 해상도({}x{})로 대체합니다. 파일명: {}",
+                        ScanImage.DEFAULT_WIDTH, ScanImage.DEFAULT_HEIGHT, file.getOriginalFilename());
+                scanImage.setWidth(ScanImage.DEFAULT_WIDTH);
+                scanImage.setHeight(ScanImage.DEFAULT_HEIGHT);
             }
         } catch (IOException e) {
             log.error("이미지 스트림 리딩 중 IO 장애 발생: {}", e.getMessage());
             // 크기를 못 읽더라도 비즈니스 릴리즈를 위해 기본값을 세팅하고 진행하거나 custom 예외 처리
-            scanImage.setWidth(1920);
-            scanImage.setHeight(1080);
+            scanImage.setWidth(ScanImage.DEFAULT_WIDTH);
+            scanImage.setHeight(ScanImage.DEFAULT_HEIGHT);
         }
         ScanImage savedImage = scanImageRepository.save(scanImage);
 
@@ -93,8 +100,11 @@ public class ScanImageService {
 
         // 2. 파일 저장
         String directory = "scan/" + session.getId();
-        String storedFilename = file.getOriginalFilename(); // 서버 저장 파일명 = 원본 파일명
-        String imageUrl = imageStorage.store(file, directory);
+        String imageUrl = imageStorage.store(
+                file,
+                directory,
+                imageFilenamePrefix(request.getViewType(), request.getLightType())
+        );
 
         // 3. ScanImage 엔티티 생성
         ScanImage scanImage = ScanImage.create(
@@ -115,19 +125,36 @@ public class ScanImageService {
                 log.info("[IMAGE_METADATA] 가로: {}, 세로: {} 정밀 확보 성공", width, height);
             } else {
                 // 이미지 스트림이 오염되었거나 미지원 포맷일 때 기본 해상도로 Fallback 처리
-                log.warn("[IMAGE_WARN] ImageIO 파싱 실패(Null). 기본 해상도(1920x1080)로 대체합니다. 파일명: {}", file.getOriginalFilename());
-                scanImage.setWidth(1920);
-                scanImage.setHeight(1080);
+                log.warn("[IMAGE_WARN] ImageIO 파싱 실패(Null). 기본 해상도({}x{})로 대체합니다. 파일명: {}",
+                        ScanImage.DEFAULT_WIDTH, ScanImage.DEFAULT_HEIGHT, file.getOriginalFilename());
+                scanImage.setWidth(ScanImage.DEFAULT_WIDTH);
+                scanImage.setHeight(ScanImage.DEFAULT_HEIGHT);
             }
         } catch (IOException e) {
             log.error("이미지 스트림 리딩 중 IO 장애 발생: {}", e.getMessage());
             // 크기를 못 읽더라도 비즈니스 릴리즈를 위해 기본값을 세팅하고 진행하거나 custom 예외 처리
-            scanImage.setWidth(1920);
-            scanImage.setHeight(1080);
+            scanImage.setWidth(ScanImage.DEFAULT_WIDTH);
+            scanImage.setHeight(ScanImage.DEFAULT_HEIGHT);
         }
 
         // 4. DB 저장
         return scanImageRepository.save(scanImage);
+    }
+
+    /**
+     * 저장 파일명 접두사 — {@code LOWER_FRONT_UV_<uuid>.jpg} 형태가 되게 한다.
+     *
+     * <p>예전엔 UUID 뿐이라 업로드 디렉터리를 열어봐도, FastAPI 로그(멀티파트 filename 이
+     * 이 이름 그대로 넘어간다)를 봐도 어느 구역을 어느 광원으로 찍은 사진인지 알 수 없었다.
+     * 한 구역을 백색광·UV 두 장 찍기 시작하면서 특히 구분이 필요해졌다.
+     */
+    private String imageFilenamePrefix(ViewType viewType, LightType lightType) {
+        String zone = viewType == null ? "UNKNOWN" : viewType.name();
+        String light = lightType == null
+                ? "UNKNOWN"
+                : (lightType == LightType.UV_LIGHT ? "UV" : "WHITE");
+
+        return zone + "_" + light;
     }
 
     public ScanImage createImage(Long sessionId, ScanImageUploadRequestForSession request) {

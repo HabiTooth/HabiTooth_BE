@@ -27,7 +27,8 @@ public class SessionAnalyzeResponse {
     @Schema(description = "점수 집계에 포함된 유효 구역 수", example = "9")
     private Integer validZoneCount;
 
-    @Schema(description = "이번에 분석을 시도한 전체 구역(이미지) 수", example = "13")
+    @Schema(description = "이번에 분석을 시도한 전체 구역 수. 한 구역을 백색광·UV 두 장 찍어도 1로 센다.",
+            example = "13")
     private Integer totalZoneCount;
 
     @Schema(description = "무효 처리된(재촬영 권장) 구역 목록")

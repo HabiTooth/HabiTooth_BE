@@ -3,6 +3,7 @@ package com.habitooth.backend.domain.report.service;
 import com.habitooth.backend.domain.ai.entity.AnalysisResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
 import com.habitooth.backend.domain.ai.repository.AnalysisResultRepository;
+import com.habitooth.backend.domain.ai.service.ScoreCalculator;
 import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.report.converter.ReportConverter;
 import com.habitooth.backend.domain.report.dto.response.SingleImageReportResponse;
@@ -77,9 +78,9 @@ public class ReportService {
         }
 
         // 종합 점수 = 구역별 zoneScore 평균(무효 구역 제외). 없으면 0.
-        int totalScore = (int) Math.round(results.stream()
-                .map(AnalysisResult::getZoneScore)
-                .filter(Objects::nonNull)
+        //   결과 행은 이미지 1장(구역 1개 × 광원 1개) 단위라, 치석/치태 점수를 구역 단위로
+        //   합친 뒤에 평균 내야 한 구역이 두 번 세어지지 않는다.
+        int totalScore = (int) Math.round(ScoreCalculator.combineZoneScores(results).values().stream()
                 .mapToDouble(Double::doubleValue)
                 .average()
                 .orElse(0.0));

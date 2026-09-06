@@ -132,12 +132,9 @@ public class ScanSessionService {
 
         // averageScore: 구역 가중 평균(ScoreCalculator). 무효 구역(zoneScore=null)은 제외.
         //   POST /analyze 의 sessionScore 와 동일 산식이라 두 API 값이 일치한다.
-        Map<ViewType, Double> zoneScores = new java.util.LinkedHashMap<>();
-        for (AnalysisResult r : results) {
-            if (r.getZoneScore() != null) {
-                zoneScores.put(r.getViewType(), r.getZoneScore());
-            }
-        }
+        //   ⚠️ 한 구역을 백색광(치석)·UV(치태)로 찍으면 결과 행이 2개다. viewType 을 키로
+        //      바로 덮어쓰면 한쪽 광원이 통째로 사라지므로 반드시 combineZoneScores 로 합친다.
+        Map<ViewType, Double> zoneScores = ScoreCalculator.combineZoneScores(results);
         Double sessionScore = ScoreCalculator.sessionScore(zoneScores);
         int avgScore = sessionScore != null ? (int) Math.round(sessionScore) : 0;
 

@@ -29,7 +29,7 @@ public class LocalImageStorage implements ImageStorage {
 
 
     @Override
-    public String store(MultipartFile file, String directory) {
+    public String store(MultipartFile file, String directory, String filenamePrefix) {
         validateFile(file);
 
         try {
@@ -41,7 +41,9 @@ public class LocalImageStorage implements ImageStorage {
 
             String originalFilename = file.getOriginalFilename();
             String extension = extractExtension(originalFilename);
-            String storedFilename = UUID.randomUUID() + extension;
+            // 접두사는 사람이 읽기 위한 것이고, 유일성은 UUID 가 책임진다.
+            // (같은 구역·광원을 재업로드해도 파일이 덮어써지지 않는다)
+            String storedFilename = sanitizePrefix(filenamePrefix) + UUID.randomUUID() + extension;
 
             Path targetPath = uploadPath.resolve(storedFilename)
                     .toAbsolutePath()
@@ -125,6 +127,19 @@ public class LocalImageStorage implements ImageStorage {
         if (contentType == null || !contentType.startsWith("image/")) {
             throw new ScanHandler(ErrorCode.INVALID_IMAGE_FILE);
         }
+    }
+
+    /**
+     * 파일명에 들어가도 안전한 문자만 남기고 뒤에 구분자 {@code _} 를 붙인다.
+     * 경로 조작({@code ../})이나 OS 별 금칙문자가 접두사를 통해 들어오지 못하게 막는다.
+     */
+    private String sanitizePrefix(String prefix) {
+        if (prefix == null || prefix.isBlank()) {
+            return "";
+        }
+
+        String sanitized = prefix.trim().replaceAll("[^A-Za-z0-9_-]", "");
+        return sanitized.isEmpty() ? "" : sanitized + "_";
     }
 
     private String extractExtension(String filename) {

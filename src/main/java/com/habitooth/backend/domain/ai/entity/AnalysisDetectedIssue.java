@@ -31,7 +31,10 @@ public class AnalysisDetectedIssue extends BaseEntity {
     @Column(nullable = false, length = 30)
     private LesionType lesionType;
 
-    @Column(nullable = false)
+    /**
+     * 모델 검출 신뢰도(0~1). UV 형광 치태 영역은 색 기반 판정이라 신뢰도 개념이 없어 null 이다.
+     * 가짜 값(0.0/1.0)을 채우면 "모델이 낮은 확신도로 잡은 병변"과 구분할 수 없어진다.
+     */
     private Double confidence;
 
     // @Enumerated(EnumType.STRING)
