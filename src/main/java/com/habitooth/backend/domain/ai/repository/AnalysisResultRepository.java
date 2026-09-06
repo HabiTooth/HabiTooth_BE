@@ -25,6 +25,9 @@ public interface AnalysisResultRepository extends JpaRepository<AnalysisResult, 
      * <p>같은 이미지를 여러 번 분석하면 AnalysisResult 가 계속 쌓이는데, report/dashboard/
      * history/LLM 은 "지금 상태"만 필요하므로 최신 SUCCESS 만 골라야 한다. 예전에는 전체를
      * 평균 내면서 과거·실패(zoneScore=null) 행이 섞여 평균이 0 으로 주저앉았다.
+     *
+     * <p>점수 집계({@code ScoreCalculator.combineZoneScores})가 행마다 촬영 광원을 봐야 해서
+     * ScanImage 를 fetch join 으로 함께 로딩한다.
      */
     default List<AnalysisResult> findLatestSuccessBySessionId(Long sessionId) {
         return findLatestBySessionIdAndStatus(sessionId, AnalysisStatus.SUCCESS);
@@ -33,7 +36,7 @@ public interface AnalysisResultRepository extends JpaRepository<AnalysisResult, 
     @Query("""
             SELECT ar
             FROM AnalysisResult ar
-            JOIN ar.scanImage si
+            JOIN FETCH ar.scanImage si
             WHERE si.scanSession.id = :sessionId
               AND ar.analysisStatus = :status
               AND ar.id = (

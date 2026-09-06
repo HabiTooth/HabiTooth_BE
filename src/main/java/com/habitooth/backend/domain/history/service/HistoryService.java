@@ -3,6 +3,7 @@ package com.habitooth.backend.domain.history.service;
 import com.habitooth.backend.domain.ai.entity.AnalysisResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
 import com.habitooth.backend.domain.ai.repository.AnalysisResultRepository;
+import com.habitooth.backend.domain.ai.service.ScoreCalculator;
 import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.common.type.RiskLevel;
 import com.habitooth.backend.domain.common.type.ScanSessionStatus;
@@ -140,12 +141,12 @@ public class HistoryService {
 
     private int calcAvgScore(List<AnalysisResult> results) {
         // totalScore(@Deprecated) → zoneScore. null(무효 구역)은 평균에서 제외.
-        return (int) Math.round(results.stream()
-                .map(AnalysisResult::getZoneScore)
-                .filter(java.util.Objects::nonNull)
-                .mapToDouble(Double::doubleValue)
-                .average()
-                .orElse(0.0));
+        // 구역별 치석/치태 점수를 합친 뒤 평균 — 두 광원으로 찍은 구역의 중복 집계 방지.
+        return (int) Math.round(
+                ScoreCalculator.combineZoneScores(results).values().stream()
+                        .mapToDouble(Double::doubleValue)
+                        .average()
+                        .orElse(0.0));
     }
 
     private RiskLevel calcMaxRiskLevel(List<AnalysisResult> results) {

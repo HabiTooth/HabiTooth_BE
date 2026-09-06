@@ -3,6 +3,7 @@ package com.habitooth.backend.domain.dashboard.service;
 import com.habitooth.backend.domain.ai.entity.AnalysisResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
 import com.habitooth.backend.domain.ai.repository.AnalysisResultRepository;
+import com.habitooth.backend.domain.ai.service.ScoreCalculator;
 import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.common.type.RiskLevel;
 import com.habitooth.backend.domain.common.type.ScanSessionStatus;
@@ -148,10 +149,10 @@ public class DashboardService {
         }
 
         private int calcAvgScore(List<AnalysisResult> results) {
+                // 구역별로 치석(백색광)·치태(UV) 점수를 합친 뒤 평균낸다.
+                // 결과 행을 그대로 평균내면 두 광원으로 찍은 구역이 두 번 세어진다.
                 return (int) Math.round(
-                        results.stream()
-                                .map(AnalysisResult::getZoneScore)
-                                .filter(score -> score != null)
+                        ScoreCalculator.combineZoneScores(results).values().stream()
                                 .mapToDouble(Double::doubleValue)
                                 .average()
                                 .orElse(0.0)

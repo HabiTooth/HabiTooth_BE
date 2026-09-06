@@ -37,10 +37,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -184,11 +187,18 @@ public class AiAnalysisService {
         }
 
         List<AiAnalyzeResponse> totalResponses = new ArrayList<>();
-        Map<ViewType, Double> zoneScores = new LinkedHashMap<>();
-        List<ViewType> invalidZones = new ArrayList<>();
+
+        // 구역 → (병변 타입 → zoneScore).
+        //   한 구역을 백색광(치석)·UV(치태)로 나눠 찍으면 이미지가 2장이라 구역 점수도 2개
+        //   나온다. 예전처럼 viewType 을 키로 바로 덮어쓰면 나중에 처리된 광원이 앞쪽을
+        //   지워버리므로, 병변 타입별로 따로 모아두고 루프가 끝난 뒤 합성한다.
+        Map<ViewType, Map<LesionType, Double>> zoneScoresByLesion = new LinkedHashMap<>();
+        Set<ViewType> capturedZones = new LinkedHashSet<>();
         int failedCount = 0;
 
         for (ScanImage image : scanImages) {
+            capturedZones.add(image.getViewType());
+
             try {
                 Resource imageResource = scanImageService.getImageResource(userId, image.getId());
                 String filename = scanImageService.getImageFilename(userId, image.getId());
@@ -221,8 +231,12 @@ public class AiAnalysisService {
                             .build();
                 }
 
-                int imageWidth = image.getWidth() != null ? image.getWidth() : 1920;
-                int imageHeight = image.getHeight() != null ? image.getHeight() : 1080;
+                // 파일 업로드 경로는 ImageIO 로 읽은 실제 해상도가 저장돼 있고,
+                // URL 만 받아 만든 행(ScanImageService.createImage)만 폴백을 탄다.
+                int imageWidth = image.getWidth() != null
+                        ? image.getWidth() : ScanImage.DEFAULT_WIDTH;
+                int imageHeight = image.getHeight() != null
+                        ? image.getHeight() : ScanImage.DEFAULT_HEIGHT;
 
                 normalizeIssuePolygons(analyzeResponse, imageWidth, imageHeight);
 
@@ -274,9 +288,16 @@ public class AiAnalysisService {
                 saveDetectedIssues(savedResult, analyzeResponse.getIssues());
 
                 if (zoneScoreValue != null) {
-                    zoneScores.put(image.getViewType(), zoneScoreValue);
-                } else {
-                    invalidZones.add(image.getViewType());
+                    // 이 이미지가 무엇을 측정했는지는 광원이 결정한다(UV=치태, 백색광=치석).
+                    // 같은 구역·같은 광원 이미지가 여러 장이면 더 나쁜 점수를 남긴다.
+                    LesionType measured = image.getLightType() == LightType.UV_LIGHT
+                            ? LesionType.PLAQUE
+                            : LesionType.CALCULUS;
+
+                    zoneScoresByLesion
+                            .computeIfAbsent(image.getViewType(),
+                                    k -> new EnumMap<>(LesionType.class))
+                            .merge(measured, zoneScoreValue, Math::min);
                 }
 
                 log.info("[AI_SAVE] imageId={} zone={} zoneScore={} teeth={} issues={}",
@@ -289,7 +310,6 @@ public class AiAnalysisService {
                 // 이미지 1장의 실패가 세션 전체를 죽이지 않도록 격리한다.
                 // 9장 중 1장이 흐릿해서 전부 날아가면 사용자는 처음부터 다시 찍어야 한다.
                 failedCount++;
-                invalidZones.add(image.getViewType());
                 log.error("이미지 ID {} (zone={}) 분석 실패 — 건너뜀", image.getId(), image.getViewType(), e);
 
                 analysisResultRepository.save(
@@ -308,10 +328,17 @@ public class AiAnalysisService {
             throw new AiAnalysisHandler(ErrorCode.AI_SERVER_RESPONSE_ERROR);
         }
 
+        // 치석 점수와 치태 점수를 구역 단위로 합친 뒤에야 유효/무효 구역이 확정된다.
+        //   (백색광은 실패했어도 UV 가 성공했다면 그 구역은 여전히 유효하다)
+        Map<ViewType, Double> zoneScores = ScoreCalculator.combineZoneScores(zoneScoresByLesion);
+        List<ViewType> invalidZones = capturedZones.stream()
+                .filter(zone -> !zoneScores.containsKey(zone))
+                .toList();
+
         Double sessionScore = ScoreCalculator.sessionScore(zoneScores);
 
         log.info("[SESSION_SCORE] sessionId={} 유효구역={}/{} sessionScore={} 무효구역={}",
-                sessionId, zoneScores.size(), scanImages.size(), sessionScore, invalidZones);
+                sessionId, zoneScores.size(), capturedZones.size(), sessionScore, invalidZones);
 
         // TODO(v2.1): ScanSession 에 capture_mode / session_score / oral_health_score /
         //   data_confidence 컬럼을 추가한 뒤 아래를 활성화할 것.
@@ -332,7 +359,8 @@ public class AiAnalysisService {
                 .imageResults(totalResponses)
                 .sessionScore(sessionScore)
                 .validZoneCount(zoneScores.size())
-                .totalZoneCount(scanImages.size())
+                // 이미지 수가 아니라 구역 수. 한 구역을 두 광원으로 찍어도 1로 센다.
+                .totalZoneCount(capturedZones.size())
                 .invalidZones(invalidZones)
                 .failedCount(failedCount)
                 .build();

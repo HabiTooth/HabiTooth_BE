@@ -26,6 +26,17 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 public class ScanImage {
 
+    /**
+     * 해상도를 알 수 없을 때 쓰는 기본값.
+     *
+     * <p>병변 polygon 을 0~1 로 정규화할 때 분모가 되는 값이라, 실제 촬영 해상도를
+     * 못 읽었을 때 어떤 값을 가정하느냐가 좌표에 그대로 영향을 준다. 저장 시점 폴백
+     * (ImageIO 파싱 실패)과 분석 시점 폴백(크기 미저장 행)이 서로 다른 값을 쓰면
+     * 같은 이미지가 경로에 따라 다른 좌표로 정규화되므로 여기 한 곳에서만 정의한다.
+     */
+    public static final int DEFAULT_WIDTH = 640;
+    public static final int DEFAULT_HEIGHT = 480;
+
      @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "image_id")
