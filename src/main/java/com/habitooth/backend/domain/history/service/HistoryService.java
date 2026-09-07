@@ -20,10 +20,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -34,21 +37,21 @@ public class HistoryService {
     private final AnalysisResultRepository analysisResultRepository;
 
     public HistoryTodayResponse getToday(Long userId) {
-        List<ScanSession> recentTwo = scanSessionRepository
-                .findTop2ByUserIdAndStatusAndDeletedAtIsNullOrderByStartedAtDesc(userId, ScanSessionStatus.COMPLETED);
+        // 측정일 단위. 같은 날 여러 번 측정해도 그날 최신 세션 1건만, scoreDiff 는 직전 "측정일" 과 비교.
+        List<ScanSession> recentDays = latestSessionPerDate(allCompletedSessionsDesc(userId));
 
-        if (recentTwo.isEmpty()) {
+        if (recentDays.isEmpty()) {
             return null;
         }
 
-        ScanSession current = recentTwo.get(0);
+        ScanSession current = recentDays.get(0);
         List<AnalysisResult> currentResults = getAnalysisResults(current.getId());
         int currentScore = calcAvgScore(currentResults);
         RiskLevel riskLevel = calcMaxRiskLevel(currentResults);
 
         Integer scoreDiff = null;
-        if (recentTwo.size() == 2) {
-            int previousScore = calcAvgScore(getAnalysisResults(recentTwo.get(1).getId()));
+        if (recentDays.size() >= 2) {
+            int previousScore = calcAvgScore(getAnalysisResults(recentDays.get(1).getId()));
             scoreDiff = currentScore - previousScore;
         }
 
@@ -63,8 +66,10 @@ public class HistoryService {
     }
 
     public List<HistoryScoreTrendItem> getScoreTrend(Long userId) {
-        List<ScanSession> recent4 = scanSessionRepository
-                .findTop4ByUserIdAndStatusAndDeletedAtIsNullOrderByStartedAtDesc(userId, ScanSessionStatus.COMPLETED);
+        // 측정일 단위 최근 4일 (같은 날 다중 측정은 그날 최신 세션 1건).
+        List<ScanSession> recent4 = latestSessionPerDate(allCompletedSessionsDesc(userId)).stream()
+                .limit(4)
+                .toList();
 
         List<HistoryScoreTrendItem> items = new ArrayList<>();
         for (ScanSession session : recent4) {
@@ -82,8 +87,10 @@ public class HistoryService {
     }
 
     public List<HistoryRecordItem> getRecords(Long userId) {
-        List<ScanSession> recent4 = scanSessionRepository
-                .findTop4ByUserIdAndStatusAndDeletedAtIsNullOrderByStartedAtDesc(userId, ScanSessionStatus.COMPLETED);
+        // 측정일 단위 최근 4일 (같은 날 다중 측정은 그날 최신 세션 1건).
+        List<ScanSession> recent4 = latestSessionPerDate(allCompletedSessionsDesc(userId)).stream()
+                .limit(4)
+                .toList();
 
         List<HistoryRecordItem> items = new ArrayList<>();
         for (ScanSession session : recent4) {
@@ -102,8 +109,9 @@ public class HistoryService {
 
     public HistoryListResponse getList(Long userId, HistoryPeriodFilter period, HistoryScoreFilter scoreFilter, int page, int size) {
         LocalDateTime since = period.toSince(LocalDateTime.now());
-        List<ScanSession> sessions = scanSessionRepository
-                .findAllByUserIdAndStatusAndPeriod(userId, ScanSessionStatus.COMPLETED, since);
+        // 측정일 단위. 같은 날 여러 번 측정해도 그날 최신 세션 1건만 목록/페이지네이션 대상.
+        List<ScanSession> sessions = latestSessionPerDate(scanSessionRepository
+                .findAllByUserIdAndStatusAndPeriod(userId, ScanSessionStatus.COMPLETED, since));
 
         List<HistoryListItem> filtered = new ArrayList<>();
         for (ScanSession session : sessions) {
@@ -132,6 +140,24 @@ public class HistoryService {
                 .totalPages(totalPages)
                 .items(filtered.subList(fromIndex, toIndex))
                 .build();
+    }
+
+    private List<ScanSession> allCompletedSessionsDesc(Long userId) {
+        // since=null → 전체 기간, startedAt DESC 정렬.
+        return scanSessionRepository
+                .findAllByUserIdAndStatusAndPeriod(userId, ScanSessionStatus.COMPLETED, null);
+    }
+
+    /**
+     * 같은 날짜에 여러 번 측정한 경우 그날 최신 세션 1건만 남긴다.
+     * 입력은 startedAt DESC 정렬 가정 — 날짜별 첫 등장(=최신)만 유지하고 반환도 최신 날짜순.
+     */
+    private List<ScanSession> latestSessionPerDate(List<ScanSession> sessionsDesc) {
+        Map<LocalDate, ScanSession> byDate = new LinkedHashMap<>();
+        for (ScanSession session : sessionsDesc) {
+            byDate.putIfAbsent(session.getStartedAt().toLocalDate(), session);
+        }
+        return new ArrayList<>(byDate.values());
     }
 
     private List<AnalysisResult> getAnalysisResults(Long sessionId) {

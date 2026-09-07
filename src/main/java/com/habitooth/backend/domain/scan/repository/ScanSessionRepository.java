@@ -23,8 +23,6 @@ public interface ScanSessionRepository extends JpaRepository<ScanSession, Long> 
 
         List<ScanSession> findTop2ByUserIdAndStatusAndDeletedAtIsNullOrderByStartedAtDesc(Long userId, ScanSessionStatus status);
 
-        List<ScanSession> findTop4ByUserIdAndStatusAndDeletedAtIsNullOrderByStartedAtDesc(Long userId, ScanSessionStatus status);
-
         @Query("SELECT s FROM ScanSession s WHERE s.userId = :userId AND s.status = :status AND s.deletedAt IS NULL " +
                 "AND (:since IS NULL OR s.startedAt >= :since) ORDER BY s.startedAt DESC")
         List<ScanSession> findAllByUserIdAndStatusAndPeriod(@Param("userId") Long userId,
