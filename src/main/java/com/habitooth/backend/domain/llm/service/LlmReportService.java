@@ -135,9 +135,20 @@ public class LlmReportService {
                 .toList();
     }
 
+    /**
+     * 세션 tooth area → LLM 서버 teeth 입력.
+     *
+     * <p>{@code areaRatio == 0} 행은 "검사했으나 병변 없음"을 뜻하는 정상 치아 기록이다.
+     * 웹앱 치아 상태 표시·세션 간 비교에 필요해 DB에는 남기지만, LLM 리포트 payload에
+     * 넣으면 EEVE 서버가 촬영만 된 치아까지 "치석/치태 관찰됨"으로 서술한다
+     * (세션 127: 제목이 "치석 19개 / 치태 17개"로 부풀려짐). {@code areaRatio > 0} 인
+     * 실제 병변만 전달한다. 웹앱 경로({@code ReportService#getSessionSimpleReport})도
+     * 동일하게 자기 변환 지점에서 거른다.
+     */
     private List<LlmIssueInput> toLlmIssues(List<AnalysisToothArea> toothAreas) {
         return toothAreas.stream()
                 .filter(area -> area.getLesionType() != null)
+                .filter(area -> area.getAreaRatio() != null && area.getAreaRatio() > 0.0)
                 .map(area -> LlmIssueInput.builder()
                         .toothNumber(area.getToothNumber())
                         .lesionType(area.getLesionType())
@@ -148,9 +159,17 @@ public class LlmReportService {
                 .toList();
     }
 
+    /**
+     * 이전 세션 tooth area → LLM 서버 prevTeeth 입력(신규/유지/해소 판정용).
+     *
+     * <p>{@link #toLlmIssues} 와 같은 이유로 {@code areaRatio > 0} 인 병변만 넘긴다.
+     * {@code areaRatio == 0} 행이 섞이면 병변이 없던 치아가 "이전에 병변 있었음"으로
+     * 잡혀 PERSISTED/RESOLVED 판정이 틀어진다.
+     */
     private List<LlmPrevIssueInput> toLlmPrevIssues(List<AnalysisToothArea> toothAreas) {
         return toothAreas.stream()
                 .filter(area -> area.getToothNumber() != null && area.getLesionType() != null)
+                .filter(area -> area.getAreaRatio() != null && area.getAreaRatio() > 0.0)
                 .map(area -> LlmPrevIssueInput.builder()
                         .toothNumber(area.getToothNumber())
                         .lesionType(area.getLesionType())
