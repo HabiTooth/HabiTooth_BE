@@ -1,9 +1,16 @@
 package com.habitooth.backend.domain.llm.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.habitooth.backend.domain.ai.entity.AnalysisResult;
+import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
 import com.habitooth.backend.domain.ai.repository.AnalysisResultRepository;
+import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.common.type.RiskLevel;
+import com.habitooth.backend.domain.common.type.ScanSessionStatus;
 import com.habitooth.backend.domain.llm.client.LlmReportClient;
+import com.habitooth.backend.domain.llm.dto.LlmIssueInput;
+import com.habitooth.backend.domain.llm.dto.LlmPrevIssueInput;
+import com.habitooth.backend.domain.llm.dto.LlmReportResult;
 import com.habitooth.backend.domain.llm.dto.response.LlmReportResponse;
 import com.habitooth.backend.domain.llm.entity.LlmReport;
 import com.habitooth.backend.domain.llm.repository.LlmReportLogRepository;
@@ -16,14 +23,19 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -111,5 +123,95 @@ class LlmReportServiceTest {
         assertThatThrownBy(() -> llmReportService.getSessionLlmReport(OTHER_USER_ID, SESSION_ID))
                 .isInstanceOf(CustomException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+    }
+
+    @Test
+    @DisplayName("teeth payload - areaRatio 0 인 정상 치아는 제외하고 실제 병변만 EEVE 서버로 전달")
+    void generateSessionLlmReport_filtersZeroAreaRatioFromTeeth() {
+        ReflectionTestUtils.setField(session, "startedAt", LocalDateTime.now());
+
+        AnalysisResult result = AnalysisResult.builder()
+                .toothAreas(List.of(
+                        toothArea(16, LesionType.CALCULUS, 12.5),  // 실제 병변
+                        toothArea(17, LesionType.PLAQUE, 0.0),      // 검사함 + 이상 없음
+                        toothArea(26, LesionType.CALCULUS, null)    // 비율 미기록
+                ))
+                .build();
+
+        when(scanSessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(session));
+        when(analysisResultRepository.findLatestSuccessBySessionId(SESSION_ID)).thenReturn(List.of(result));
+        when(scanSessionRepository.findFirstByUserIdAndStatusAndDeletedAtIsNullAndStartedAtBeforeOrderByStartedAtDesc(
+                anyLong(), any(ScanSessionStatus.class), any(LocalDateTime.class)))
+                .thenReturn(Optional.empty());
+        when(llmReportRepository.findByScanSessionId(SESSION_ID)).thenReturn(Optional.empty());
+        when(llmReportClient.generateReport(any(), any(), any())).thenReturn(emptyResult());
+
+        llmReportService.generateSessionLlmReport(USER_ID, SESSION_ID);
+
+        ArgumentCaptor<List<LlmIssueInput>> teethCaptor = ArgumentCaptor.forClass(List.class);
+        org.mockito.Mockito.verify(llmReportClient).generateReport(any(), teethCaptor.capture(), any());
+
+        assertThat(teethCaptor.getValue())
+                .extracting(LlmIssueInput::getToothNumber)
+                .containsExactly(16);
+    }
+
+    @Test
+    @DisplayName("prevTeeth payload - 이전 세션의 areaRatio 0 치아도 제외 (PERSISTED/RESOLVED 오판 방지)")
+    void generateSessionLlmReport_filtersZeroAreaRatioFromPrevTeeth() {
+        long prevSessionId = 9L;
+        ReflectionTestUtils.setField(session, "startedAt", LocalDateTime.now());
+
+        ScanSession prevSession = ScanSession.builder()
+                .userId(USER_ID).deviceId(100L)
+                .status(ScanSessionStatus.COMPLETED)
+                .startedAt(LocalDateTime.now().minusDays(7))
+                .build();
+        ReflectionTestUtils.setField(prevSession, "id", prevSessionId);
+
+        AnalysisResult currentResult = AnalysisResult.builder()
+                .toothAreas(List.of(toothArea(16, LesionType.CALCULUS, 12.5)))
+                .build();
+        AnalysisResult prevResult = AnalysisResult.builder()
+                .toothAreas(List.of(
+                        toothArea(16, LesionType.CALCULUS, 8.0),  // 이전 실제 병변
+                        toothArea(21, LesionType.PLAQUE, 0.0)     // 이전에도 이상 없던 치아
+                ))
+                .build();
+
+        when(scanSessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(session));
+        when(analysisResultRepository.findLatestSuccessBySessionId(SESSION_ID)).thenReturn(List.of(currentResult));
+        when(analysisResultRepository.findLatestSuccessBySessionId(prevSessionId)).thenReturn(List.of(prevResult));
+        when(scanSessionRepository.findFirstByUserIdAndStatusAndDeletedAtIsNullAndStartedAtBeforeOrderByStartedAtDesc(
+                anyLong(), any(ScanSessionStatus.class), any(LocalDateTime.class)))
+                .thenReturn(Optional.of(prevSession));
+        when(llmReportRepository.findByScanSessionId(SESSION_ID)).thenReturn(Optional.empty());
+        when(llmReportClient.generateReport(any(), any(), any())).thenReturn(emptyResult());
+
+        llmReportService.generateSessionLlmReport(USER_ID, SESSION_ID);
+
+        ArgumentCaptor<List<LlmPrevIssueInput>> prevCaptor = ArgumentCaptor.forClass(List.class);
+        org.mockito.Mockito.verify(llmReportClient).generateReport(any(), any(), prevCaptor.capture());
+
+        assertThat(prevCaptor.getValue())
+                .extracting(LlmPrevIssueInput::getToothNumber)
+                .containsExactly(16);
+    }
+
+    private AnalysisToothArea toothArea(Integer toothNumber, LesionType lesionType, Double areaRatio) {
+        return AnalysisToothArea.builder()
+                .toothNumber(toothNumber)
+                .lesionType(lesionType)
+                .areaRatio(areaRatio)
+                .riskLevel(RiskLevel.MEDIUM)
+                .build();
+    }
+
+    private LlmReportResult emptyResult() {
+        return LlmReportResult.builder()
+                .riskDetail(List.of())
+                .management(List.of())
+                .disclaimer("면책 문구")
+                .build();
     }
 }
