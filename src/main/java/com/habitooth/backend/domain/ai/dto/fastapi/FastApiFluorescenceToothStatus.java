@@ -1,5 +1,6 @@
 package com.habitooth.backend.domain.ai.dto.fastapi;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -20,6 +21,10 @@ public class FastApiFluorescenceToothStatus {
     private Double plaqueRatio;
     private Integer pixelCount;
     private Integer flaggedPixels;
+    @JsonProperty("skipped")
     private Boolean skipped;
+    /** v12: 백색광 치석 영역과 겹쳐 FastAPI 가 이미 치태 후보에서 뺀 픽셀 수 */
+    private Integer calculusExcludedPixels;
+    /** v12: 치석과 겹친 영역은 FastAPI 가 이미 제외한 상태로 온다(Spring 에서 다시 빼지 않는다). */
     private List<FastApiPlaqueRegion> plaqueRegions;
 }

@@ -19,5 +19,4 @@ public class FastApiTaskResult {
     private Double totalCalculusRatio;
     private Double totalPlaqueRatio;
     private Double totalFluorescencePlaqueRatio;
-    private Integer totalScore;
 }

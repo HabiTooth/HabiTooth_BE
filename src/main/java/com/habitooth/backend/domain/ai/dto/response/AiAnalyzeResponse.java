@@ -48,14 +48,14 @@ public class AiAnalyzeResponse {
     private Integer totalScore;
 
     @Schema(
-            description = "구역 점수. 이미지 1장 = 구역 1개이며, 현재는 FastAPI report.totalScore 를 "
-                    + "그대로 사용한다. 점수를 산출하지 못하면 null",
+            description = "구역 점수. 백색광 이미지는 FastAPI(report.zoneScore) 값 그대로, "
+                    + "UV 이미지는 형광 치태 비율로 Spring 이 계산한 값. 점수를 산출하지 못하면 null",
             example = "71.7",
             nullable = true
     )
     private Double zoneScore;
 
-    @Schema(description = "구역 점수 유효 여부 (현재는 zoneScore != null 과 동일)", example = "true")
+    @Schema(description = "구역 점수 유효 여부 (FDI 확정 치아 3개 이상)", example = "true")
     private Boolean zoneValid;
 
     @Schema(description = "이 이미지에서 검출된 치아 개수", example = "8")
@@ -79,4 +79,11 @@ public class AiAnalyzeResponse {
      */
     @JsonIgnore
     private String recommendation;
+
+    /**
+     * UV 이미지의 백색광 치석 2차 검증 결과. DB(analysis_result.calculus_cross_check_json)
+     * 저장용이며 프론트 응답 형태는 바꾸지 않는다. 백색광 이미지는 null.
+     */
+    @JsonIgnore
+    private CalculusCrossCheckResult calculusCrossCheck;
 }

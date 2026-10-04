@@ -2,12 +2,23 @@ package com.habitooth.backend.domain.ai.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.habitooth.backend.domain.ai.client.FastApiAiAnalysisClient;
+import com.habitooth.backend.domain.ai.dto.response.AiAnalyzeResponse;
+import com.habitooth.backend.domain.ai.dto.response.CalculusCrossCheckResult;
 import com.habitooth.backend.domain.ai.dto.response.CaptureQualityResponse;
+import com.habitooth.backend.domain.ai.dto.response.DetectedIssueResult;
+import com.habitooth.backend.domain.ai.dto.response.PolygonPoint;
+import com.habitooth.backend.domain.ai.dto.response.SessionAnalysisResult;
+import com.habitooth.backend.domain.ai.dto.response.ToothStatusResult;
+import com.habitooth.backend.domain.ai.entity.AnalysisResult;
+import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
 import com.habitooth.backend.domain.ai.repository.AnalysisDetectedIssueRepository;
 import com.habitooth.backend.domain.ai.repository.AnalysisResultRepository;
 import com.habitooth.backend.domain.ai.repository.AnalysisToothAreaRepository;
+import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.common.type.LightType;
+import com.habitooth.backend.domain.common.type.RiskLevel;
 import com.habitooth.backend.domain.common.type.ViewType;
+import com.habitooth.backend.domain.scan.entity.ScanImage;
 import com.habitooth.backend.domain.scan.entity.ScanSession;
 import com.habitooth.backend.domain.scan.repository.ScanImageRepository;
 import com.habitooth.backend.domain.scan.repository.ScanSessionRepository;
@@ -23,23 +34,31 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.Resource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -70,6 +89,8 @@ class AiAnalysisServiceTest {
     private UserRepository userRepository;
     @Mock
     private UserMissingToothRepository userMissingToothRepository;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private AiAnalysisService aiAnalysisService;
@@ -196,5 +217,225 @@ class AiAnalysisServiceTest {
                 USER_ID, SESSION_ID, file, ViewType.UPPER_RIGHT_MOLAR, LightType.WHITE_LIGHT))
                 .isInstanceOf(CustomException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.AI_QUALITY_CHECK_INVALID_REQUEST);
+    }
+
+    // ==================================================================
+    // analyzeSession — 백색광/UV 짝 분석 (FastAPI v12 계약)
+    // ==================================================================
+
+    private static final ViewType ZONE = ViewType.UPPER_FRONT;
+    private static final String WHITE_TASK = "white-task";
+    private static final String UV_TASK = "uv-task";
+
+    private ScanImage scanImage(long id, ViewType viewType, LightType lightType, int width, int height) {
+        ScanImage image = ScanImage.builder()
+                .scanSession(session)
+                .viewType(viewType)
+                .lightType(lightType)
+                .build();
+        image.setId(id);
+        image.setWidth(width);
+        image.setHeight(height);
+        return image;
+    }
+
+    private void givenSession(List<ScanImage> images) {
+        when(userRepository.existsByIdAndToothProfileSetAtIsNotNull(USER_ID)).thenReturn(true);
+        when(scanSessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(session));
+        when(scanImageRepository.findAllByScanSessionId(SESSION_ID)).thenReturn(images);
+        when(userMissingToothRepository.findAllByUserId(USER_ID))
+                .thenReturn(List.of(UserMissingTooth.of(USER_ID, 18)));
+        when(scanImageService.getImageResource(eq(USER_ID), anyLong())).thenReturn(mock(Resource.class));
+        when(scanImageService.getImageFilename(eq(USER_ID), anyLong())).thenReturn("img.jpg");
+    }
+
+    private void givenSaveAndFlushAssignsId() {
+        AtomicLong seq = new AtomicLong(100);
+        when(analysisResultRepository.saveAndFlush(any(AnalysisResult.class))).thenAnswer(inv -> {
+            AnalysisResult result = inv.getArgument(0);
+            ReflectionTestUtils.setField(result, "id", seq.getAndIncrement());
+            return result;
+        });
+    }
+
+    /**
+     * FastAPI 백색광 결과. 치아가 1개뿐이라 Spring 산식(MIN_VALID_TEETH=3)으로 재계산하면 null 이
+     * 나오지만 FastAPI 는 82.4/valid 를 준 상황 — 저장값이 FastAPI 값인지 구분하기 위한 구성이다.
+     * toothScore 도 Spring 산식(100 - 3 × 2.8 = 91.6)과 다른 90.0 으로 둬서 출처를 구분한다.
+     */
+    private AiAnalyzeResponse whiteResponse(Double zoneScore, boolean zoneValid) {
+        return AiAnalyzeResponse.builder()
+                .taskId(WHITE_TASK)
+                .viewType(ZONE)
+                .teeth(List.of())
+                .issues(new ArrayList<>(List.of(DetectedIssueResult.builder()
+                        .toothNumber(11)
+                        .lesionType(LesionType.CALCULUS)
+                        .confidence(0.42)
+                        .polygon(List.of(PolygonPoint.builder().x(800.0).y(600.0).build()))
+                        .build())))
+                .zoneScore(zoneScore)
+                .zoneValid(zoneValid)
+                .detectedToothCount(4)
+                .scoreVersion("2.2")
+                .toothStatuses(List.of(ToothStatusResult.builder()
+                        .toothNumber(11)
+                        .lesionType(LesionType.CALCULUS)
+                        .areaRatio(2.8)
+                        .toothScore(90.0)
+                        .riskLevel(RiskLevel.LOW)
+                        .build()))
+                .totalCalculusRatio(1.2)
+                .totalPlaqueRatio(0.0)
+                .build();
+    }
+
+    /** develop 방식의 UV 결과: 형광 치태가 toothStatuses(PLAQUE)·issues(confidence=null)로 온다. */
+    private AiAnalyzeResponse uvResponse(CalculusCrossCheckResult crossCheck) {
+        List<ToothStatusResult> plaqueTeeth = List.of(11, 12, 21).stream()
+                .map(fdi -> ToothStatusResult.builder()
+                        .toothNumber(fdi)
+                        .lesionType(LesionType.PLAQUE)
+                        .areaRatio(10.0)   // Spring 산식 toothScore = 70.0
+                        .riskLevel(RiskLevel.HIGH)
+                        .build())
+                .toList();
+
+        return AiAnalyzeResponse.builder()
+                .taskId(UV_TASK)
+                .viewType(ZONE)
+                .teeth(List.of())
+                .issues(new ArrayList<>(List.of(DetectedIssueResult.builder()
+                        .toothNumber(11)
+                        .lesionType(LesionType.PLAQUE)
+                        .polygon(List.of(PolygonPoint.builder().x(640.0).y(480.0).build()))
+                        .build())))
+                .detectedToothCount(3)
+                .toothStatuses(plaqueTeeth)
+                .totalCalculusRatio(0.0)
+                .totalPlaqueRatio(8.3)
+                .calculusCrossCheck(crossCheck)
+                .build();
+    }
+
+    @Test
+    @DisplayName("같은 zone: 백색광 calculus → UV plaque-fluorescence(calculus_task_id=백색광) → 두 task cleanup 순서")
+    void analyzeSession_whiteThenUv_passesCalculusTaskId_andCleansUpAfterUv() {
+        // DB 가 UV 를 먼저 돌려줘도 백색광부터 분석해야 한다.
+        ScanImage uv = scanImage(1L, ZONE, LightType.UV_LIGHT, 1280, 960);
+        ScanImage white = scanImage(2L, ZONE, LightType.WHITE_LIGHT, 3200, 2400);
+        givenSession(List.of(uv, white));
+        givenSaveAndFlushAssignsId();
+
+        when(aiAnalysisClient.initTask("18")).thenReturn(WHITE_TASK, UV_TASK);
+        when(aiAnalysisClient.analyzeWhite(eq(WHITE_TASK), eq(2L), any(), anyString(), eq(ZONE), eq(SESSION_ID)))
+                .thenReturn(whiteResponse(82.4, true));
+        when(aiAnalysisClient.analyzeUv(eq(UV_TASK), eq(1L), any(), anyString(), eq(ZONE), eq(SESSION_ID), eq(WHITE_TASK)))
+                .thenReturn(uvResponse(CalculusCrossCheckResult.builder()
+                        .applied(true).sourceTaskId(WHITE_TASK)
+                        .matchedTeeth(List.of("11")).unmatchedTeeth(List.of())
+                        .calculusPixels(120L)
+                        .teeth(List.of(CalculusCrossCheckResult.ToothExclusion.builder()
+                                .areaId(1).toothNumber(11).calculusExcludedPixels(120).build()))
+                        .build()));
+
+        SessionAnalysisResult result = aiAnalysisService.analyzeSession(USER_ID, SESSION_ID, null);
+
+        InOrder order = inOrder(aiAnalysisClient);
+        order.verify(aiAnalysisClient).initTask("18");
+        order.verify(aiAnalysisClient).analyzeWhite(eq(WHITE_TASK), eq(2L), any(), anyString(), eq(ZONE), eq(SESSION_ID));
+        order.verify(aiAnalysisClient).initTask("18");
+        order.verify(aiAnalysisClient).analyzeUv(eq(UV_TASK), eq(1L), any(), anyString(), eq(ZONE), eq(SESSION_ID), eq(WHITE_TASK));
+        order.verify(aiAnalysisClient).cleanupTask(WHITE_TASK);
+        order.verify(aiAnalysisClient).cleanupTask(UV_TASK);
+        order.verifyNoMoreInteractions();
+
+        // develop 합성 규칙 유지: 치석 82.4(FastAPI) + 치태 70.0(Spring) → 100 - (17.6 + 0.6 × 30) = 64.4
+        assertThat(result.getTotalZoneCount()).isEqualTo(1);
+        assertThat(result.getValidZoneCount()).isEqualTo(1);
+        assertThat(result.getInvalidZones()).isEmpty();
+        assertThat(result.getSessionScore()).isEqualTo(64.4);
+
+        ArgumentCaptor<AnalysisResult> saved = ArgumentCaptor.forClass(AnalysisResult.class);
+        verify(analysisResultRepository, times(2)).saveAndFlush(saved.capture());
+        AnalysisResult whiteSaved = saved.getAllValues().get(0);
+        AnalysisResult uvSaved = saved.getAllValues().get(1);
+
+        // 백색광: FastAPI 값 그대로 (Spring 재계산이었다면 치아 1개라 null)
+        assertThat(whiteSaved.getZoneScore()).isEqualTo(82.4);
+        assertThat(whiteSaved.getZoneValid()).isTrue();
+        assertThat(whiteSaved.getScoreVersion()).isEqualTo("2.2");
+        assertThat(whiteSaved.getCalculusCrossCheckJson()).isNull();
+
+        // UV: 형광 치태 점수는 develop 로직대로 Spring 이 계산
+        assertThat(uvSaved.getZoneScore()).isEqualTo(70.0);
+        assertThat(uvSaved.getScoreVersion()).isEqualTo(ScoreCalculator.SCORE_VERSION);
+        assertThat(uvSaved.getCalculusCrossCheckJson())
+                .contains("\"applied\":true")
+                .contains("\"sourceTaskId\":\"white-task\"")
+                .contains("\"calculusExcludedPixels\":120");
+
+        // toothScore: 백색광은 FastAPI 값(90.0), UV 는 Spring 산식(70.0)
+        ArgumentCaptor<AnalysisToothArea> areas = ArgumentCaptor.forClass(AnalysisToothArea.class);
+        verify(analysisToothAreaRepository, times(4)).save(areas.capture());
+        assertThat(areas.getAllValues()).extracting(AnalysisToothArea::getToothScore)
+                .containsExactly(90.0, 70.0, 70.0, 70.0);
+
+        // polygon 정규화: 3200x2400 → FastAPI 1600x1200 좌표계 (800,600)→(0.5,0.5),
+        //                 1280x960 은 배율 1 (640,480)→(0.5,0.5). 치석·치태 모두 같은 규칙.
+        assertThat(result.getImageResults()).allSatisfy(r ->
+                assertThat(r.getIssues()).singleElement().satisfies(issue -> {
+                    assertThat(issue.getPolygon().get(0).getX()).isEqualTo(0.5);
+                    assertThat(issue.getPolygon().get(0).getY()).isEqualTo(0.5);
+                }));
+    }
+
+    @Test
+    @DisplayName("백색광 분석 실패 zone: UV 는 calculus_task_id=null 로 진행, applied=false/reason 저장, 두 task 모두 cleanup 시도")
+    void analyzeSession_whiteFails_uvRunsWithoutCalculusTaskId() {
+        ScanImage white = scanImage(2L, ZONE, LightType.WHITE_LIGHT, 1280, 960);
+        ScanImage uv = scanImage(1L, ZONE, LightType.UV_LIGHT, 1280, 960);
+        givenSession(List.of(white, uv));
+        givenSaveAndFlushAssignsId();
+
+        when(aiAnalysisClient.initTask("18")).thenReturn(WHITE_TASK, UV_TASK);
+        when(aiAnalysisClient.analyzeWhite(eq(WHITE_TASK), anyLong(), any(), anyString(), eq(ZONE), eq(SESSION_ID)))
+                .thenThrow(new AiAnalysisHandler(ErrorCode.AI_CALCULUS_FAILED));
+        when(aiAnalysisClient.analyzeUv(eq(UV_TASK), anyLong(), any(), anyString(), eq(ZONE), eq(SESSION_ID), isNull()))
+                .thenReturn(uvResponse(CalculusCrossCheckResult.builder()
+                        .applied(false).matchedTeeth(List.of()).unmatchedTeeth(List.of())
+                        .reason("calculus 미실행").teeth(List.of()).build()));
+
+        SessionAnalysisResult result = aiAnalysisService.analyzeSession(USER_ID, SESSION_ID, null);
+
+        InOrder order = inOrder(aiAnalysisClient);
+        order.verify(aiAnalysisClient).analyzeWhite(eq(WHITE_TASK), anyLong(), any(), anyString(), eq(ZONE), eq(SESSION_ID));
+        order.verify(aiAnalysisClient).analyzeUv(eq(UV_TASK), anyLong(), any(), anyString(), eq(ZONE), eq(SESSION_ID), isNull());
+        // 실패한 백색광 task 도 cleanup 을 시도한다 (FastAPI 가 미완료 task 를 거부해도 클라이언트는 로그만 남김)
+        order.verify(aiAnalysisClient).cleanupTask(WHITE_TASK);
+        order.verify(aiAnalysisClient).cleanupTask(UV_TASK);
+
+        // develop 구역 집계 유지: 백색광이 실패해도 UV 가 성공했으니 그 구역은 유효 (치태만 → 82.0)
+        assertThat(result.getFailedCount()).isEqualTo(1);
+        assertThat(result.getTotalZoneCount()).isEqualTo(1);
+        assertThat(result.getInvalidZones()).isEmpty();
+        assertThat(result.getSessionScore()).isEqualTo(82.0);
+
+        ArgumentCaptor<AnalysisResult> saved = ArgumentCaptor.forClass(AnalysisResult.class);
+        verify(analysisResultRepository).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getCalculusCrossCheckJson())
+                .contains("\"applied\":false")
+                .contains("\"reason\":\"calculus 미실행\"");
+    }
+
+    @Test
+    @DisplayName("FastAPI 좌표계 크기: 긴 변 1600 이하면 배율 1, 넘으면 긴 변 1600 기준으로 축소(int 절삭)")
+    void fastApiCoordinateSize_mirrorsPreprocessResize() {
+        assertThat(AiAnalysisService.fastApiCoordinateSize(1280, 960)).containsExactly(1280, 960);
+        assertThat(AiAnalysisService.fastApiCoordinateSize(1600, 1200)).containsExactly(1600, 1200);
+        assertThat(AiAnalysisService.fastApiCoordinateSize(3200, 2400)).containsExactly(1600, 1200);
+        assertThat(AiAnalysisService.fastApiCoordinateSize(1920, 1080)).containsExactly(1600, 900);
+        assertThat(AiAnalysisService.fastApiCoordinateSize(1080, 1920)).containsExactly(900, 1600);
+        assertThat(AiAnalysisService.fastApiCoordinateSize(4032, 3024)).containsExactly(1600, 1200);
     }
 }

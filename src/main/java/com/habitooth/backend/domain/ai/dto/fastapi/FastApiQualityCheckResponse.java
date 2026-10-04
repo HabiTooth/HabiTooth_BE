@@ -1,5 +1,6 @@
 package com.habitooth.backend.domain.ai.dto.fastapi;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
@@ -11,7 +12,9 @@ import lombok.NoArgsConstructor;
 @Getter
 @NoArgsConstructor
 public class FastApiQualityCheckResponse {
+    @JsonProperty("isSuccess")
     private Boolean isSuccess;
+    @JsonProperty("needsRetake")
     private Boolean needsRetake;
     private String reason;
     private String message;
