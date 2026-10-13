@@ -7,6 +7,7 @@ import com.habitooth.backend.domain.ai.entity.AnalysisDetectedIssue;
 import com.habitooth.backend.domain.ai.entity.AnalysisResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
 import com.habitooth.backend.domain.common.type.JawType;
+import com.habitooth.backend.domain.ai.service.ToothLocalCoordinateMapper;
 import com.habitooth.backend.domain.common.type.SurfaceType;
 import com.habitooth.backend.domain.common.type.ViewType;
 import com.habitooth.backend.domain.report.dto.response.ReportDetectedIssueResponse;
@@ -102,7 +103,8 @@ public class ReportConverter {
         if (viewType == null) {
             return null;
         }
-        return viewType.name().startsWith("OUTER") ? SurfaceType.OUTER : SurfaceType.INNER;
+        // 3D 좌표 응답(/3d)과 같은 판정을 쓴다.
+        return ToothLocalCoordinateMapper.surfaceTypeOf(viewType);
     }
  
     private static List<ReportDetectedIssueResponse> toDetectedIssueResponses(

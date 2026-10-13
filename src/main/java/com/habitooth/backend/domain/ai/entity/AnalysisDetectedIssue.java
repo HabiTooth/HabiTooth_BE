@@ -41,6 +41,12 @@ public class AnalysisDetectedIssue extends BaseEntity {
     // @Column(nullable = false, length = 30)
     // private RiskLevel riskLevel;
 
+    /**
+     * 병변 polygon JSON ({@code [{"x":u,"y":v}, ...]}).
+     * 좌표는 사진 기준이 아니라 <b>이 사진에서 검출된 해당 치아(toothNumber)의 bbox 기준 0~1</b> 이다
+     * (x=u, y=v, 원점은 사진에서 보이는 치아 bbox 의 왼쪽 위, 좌우 반전 미적용).
+     * 치아에 매핑되지 않은 병변은 {@code []}.
+     */
     @Column(columnDefinition = "LONGTEXT", nullable = false)
     private String polygonJson;
 }

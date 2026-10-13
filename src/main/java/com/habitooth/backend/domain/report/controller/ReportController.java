@@ -49,8 +49,9 @@ public class ReportController {
     }
 
     @Operation(
-            summary = "3D 시각화 레이캐스팅 전용 좌표 데이터 조회",
-            description = "Three.js 3D 치아 템플릿 매핑에 필요한 세션별 정규화 좌표 배열만 가볍게 조회합니다."
+            summary = "3D 오버레이용 병변 좌표 조회",
+            description = "세션의 병변 polygon 을 치아 FDI 번호 + 표면(surfaceType) + 치아 bbox 기준 (u, v) 좌표로 반환합니다. "
+                    + "좌우 반전은 적용돼 있으며, 치아에 매핑되지 않은 병변은 제외됩니다."
     )
     @GetMapping("/scan-sessions/{sessionId}/3d")
     public ApiResponse<MeshCoordinateResponse> get3dMeshCoordinates(
@@ -60,7 +61,7 @@ public class ReportController {
         MeshCoordinateResponse response = aiAnalysisService.getMeshCoordinates(userDetails.getUserId(), sessionId);
 
         // 데이터가 아직 생성되지 않았거나 비어있으면 AI5009 공통 예외 트리거
-        if (response == null || response.getMeshData().isEmpty()) {
+        if (response == null || response.getLesions().isEmpty()) {
             throw new AiAnalysisHandler(ErrorCode.AI_REPORT_RESULT_EMPTY);
         }
 

@@ -9,6 +9,7 @@ import com.habitooth.backend.domain.ai.dto.response.CaptureQualityResponse;
 import com.habitooth.backend.domain.ai.dto.response.DetectedIssueResult;
 import com.habitooth.backend.domain.ai.dto.response.MeshCoordinateResponse;
 import com.habitooth.backend.domain.ai.dto.response.PolygonPoint;
+import com.habitooth.backend.domain.ai.dto.response.ToothAreaResult;
 import com.habitooth.backend.domain.ai.dto.response.SessionAnalysisResult;
 import com.habitooth.backend.domain.ai.dto.response.ToothStatusResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisDetectedIssue;
@@ -20,6 +21,7 @@ import com.habitooth.backend.domain.ai.repository.AnalysisToothAreaRepository;
 import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.common.type.LightType;
 import com.habitooth.backend.domain.common.type.RiskLevel;
+import com.habitooth.backend.domain.common.type.SurfaceType;
 import com.habitooth.backend.domain.common.type.ViewType;
 import com.habitooth.backend.domain.scan.entity.ScanImage;
 import com.habitooth.backend.domain.scan.entity.ScanSession;
@@ -270,7 +272,7 @@ class AiAnalysisServiceTest {
         return AiAnalyzeResponse.builder()
                 .taskId(WHITE_TASK)
                 .viewType(ZONE)
-                .teeth(List.of())
+                .teeth(List.of(toothArea(11, 400, 300, 1200, 900)))
                 .issues(new ArrayList<>(List.of(DetectedIssueResult.builder()
                         .toothNumber(11)
                         .lesionType(LesionType.CALCULUS)
@@ -307,7 +309,7 @@ class AiAnalysisServiceTest {
         return AiAnalyzeResponse.builder()
                 .taskId(UV_TASK)
                 .viewType(ZONE)
-                .teeth(List.of())
+                .teeth(List.of(toothArea(11, 320, 240, 960, 720)))
                 .issues(new ArrayList<>(List.of(DetectedIssueResult.builder()
                         .toothNumber(11)
                         .lesionType(LesionType.PLAQUE)
@@ -384,8 +386,9 @@ class AiAnalysisServiceTest {
         assertThat(areas.getAllValues()).extracting(AnalysisToothArea::getToothScore)
                 .containsExactly(90.0, 70.0, 70.0, 70.0);
 
-        // polygon 정규화: 3200x2400 → FastAPI 1600x1200 좌표계 (800,600)→(0.5,0.5),
-        //                 1280x960 은 배율 1 (640,480)→(0.5,0.5). 치석·치태 모두 같은 규칙.
+        // 치아 bbox 기준 변환: 백색광은 3200x2400 → FastAPI 1600x1200 좌표계에서 치아 bbox 0.25~0.75,
+        //   병변 (800,600)=(0.5,0.5) → u=v=0.5. UV 는 배율 1, 치아 bbox 0.25~0.75, 병변 (640,480) → u=v=0.5.
+        //   치석·치태 모두 같은 규칙, 저장 단계에서는 좌우 반전 미적용.
         assertThat(result.getImageResults()).allSatisfy(r ->
                 assertThat(r.getIssues()).singleElement().satisfies(issue -> {
                     assertThat(issue.getPolygon().get(0).getX()).isEqualTo(0.5);
@@ -442,40 +445,92 @@ class AiAnalysisServiceTest {
         assertThat(AiAnalysisService.fastApiCoordinateSize(4032, 3024)).containsExactly(1600, 1200);
     }
 
+    /** FastAPI 픽셀 좌표계의 치아 영역 (bbox 꼭짓점 4개 polygon). */
+    private static ToothAreaResult toothArea(int fdi, double x1, double y1, double x2, double y2) {
+        return ToothAreaResult.builder()
+                .toothNumber(fdi)
+                .polygon(List.of(
+                        PolygonPoint.builder().x(x1).y(y1).build(),
+                        PolygonPoint.builder().x(x2).y(y1).build(),
+                        PolygonPoint.builder().x(x2).y(y2).build(),
+                        PolygonPoint.builder().x(x1).y(y2).build()))
+                .build();
+    }
+
+    @Test
+    @DisplayName("치아 번호가 없거나 치아 polygon 이 없는 병변은 좌표를 비워 저장한다 (행은 유지)")
+    void analyzeSession_unmappedLesion_storedWithEmptyPolygon() {
+        ScanImage white = scanImage(2L, ZONE, LightType.WHITE_LIGHT, 1280, 960);
+        givenSession(List.of(white));
+        givenSaveAndFlushAssignsId();
+
+        AiAnalyzeResponse response = whiteResponse(82.4, true).toBuilder()
+                .teeth(List.of(toothArea(11, 320, 240, 960, 720)))
+                .issues(new ArrayList<>(List.of(
+                        DetectedIssueResult.builder().toothNumber(null).lesionType(LesionType.CALCULUS).confidence(0.3)
+                                .polygon(List.of(PolygonPoint.builder().x(100.0).y(100.0).build())).build(),
+                        DetectedIssueResult.builder().toothNumber(12).lesionType(LesionType.CALCULUS).confidence(0.3)
+                                .polygon(List.of(PolygonPoint.builder().x(100.0).y(100.0).build())).build(),
+                        DetectedIssueResult.builder().toothNumber(11).lesionType(LesionType.CALCULUS).confidence(0.9)
+                                // 치아 bbox 밖(위·왼쪽)으로 삐져나온 점은 0 으로 clamp
+                                .polygon(List.of(PolygonPoint.builder().x(200.0).y(100.0).build())).build())))
+                .build();
+        when(aiAnalysisClient.initTask("18")).thenReturn(WHITE_TASK);
+        when(aiAnalysisClient.analyzeWhite(eq(WHITE_TASK), anyLong(), any(), anyString(), eq(ZONE), eq(SESSION_ID)))
+                .thenReturn(response);
+
+        SessionAnalysisResult result = aiAnalysisService.analyzeSession(USER_ID, SESSION_ID, null);
+
+        List<DetectedIssueResult> issues = result.getImageResults().get(0).getIssues();
+        assertThat(issues).hasSize(3);
+        assertThat(issues.get(0).getPolygon()).isEmpty();   // toothNumber null
+        assertThat(issues.get(1).getPolygon()).isEmpty();   // 치아 12 polygon 없음
+        assertThat(issues.get(2).getPolygon()).singleElement().satisfies(p -> {
+            assertThat(p.getX()).isEqualTo(0.0);
+            assertThat(p.getY()).isEqualTo(0.0);
+        });
+    }
+
     // ==================================================================
     // getMeshCoordinates — 3D 오버레이용 병변 좌표
     // ==================================================================
 
     @Test
-    @DisplayName("3D 좌표 응답에 병변별 FDI 치아 번호를 실어 보낸다 (치아 미매핑 병변은 null)")
-    void getMeshCoordinates_includesToothNumber() throws Exception {
+    @DisplayName("3D 좌표: 치아 번호·표면·반전을 입혀 내려주고, 치아 미매핑/빈 polygon 병변은 제외한다")
+    void getMeshCoordinates_mapsToToothLocalLesions() throws Exception {
         when(scanSessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(session));
 
-        AnalysisResult lowerFront = AnalysisResult.builder().viewType(ZONE).build();
-        List<PolygonPoint> polygon = List.of(PolygonPoint.builder().x(0.5).y(0.5).build());
-        when(objectMapper.readValue(anyString(), any(TypeReference.class))).thenReturn(polygon);
+        AnalysisResult upperFront = AnalysisResult.builder().viewType(ViewType.UPPER_FRONT).build();   // 반전 구역, 설측
+        AnalysisResult lowerFront = AnalysisResult.builder().viewType(ViewType.LOWER_FRONT).build();   // 비반전, 설측
+        AnalysisResult outerRight = AnalysisResult.builder().viewType(ViewType.OUTER_RIGHT).build();   // 반전, 순측
+        List<PolygonPoint> stored = List.of(PolygonPoint.builder().x(0.2).y(0.7).build());
+        when(objectMapper.readValue(eq("[pt]"), any(TypeReference.class))).thenReturn(stored);
+        when(objectMapper.readValue(eq("[]"), any(TypeReference.class))).thenReturn(List.of());
         when(analysisDetectedIssueRepository.findAllBySessionId(SESSION_ID)).thenReturn(List.of(
+                AnalysisDetectedIssue.builder().analysisResult(upperFront)
+                        .lesionType(LesionType.CALCULUS).toothNumber(11).confidence(0.8).polygonJson("[pt]").build(),
                 AnalysisDetectedIssue.builder().analysisResult(lowerFront)
-                        .lesionType(LesionType.CALCULUS).toothNumber(41).confidence(0.8).polygonJson("[]").build(),
+                        .lesionType(LesionType.PLAQUE).toothNumber(31).polygonJson("[pt]").build(),
+                AnalysisDetectedIssue.builder().analysisResult(outerRight)
+                        .lesionType(LesionType.CALCULUS).toothNumber(43).confidence(0.7).polygonJson("[pt]").build(),
                 AnalysisDetectedIssue.builder().analysisResult(lowerFront)
-                        .lesionType(LesionType.CALCULUS).toothNumber(null).confidence(0.6).polygonJson("[]").build(),
+                        .lesionType(LesionType.CALCULUS).toothNumber(null).confidence(0.6).polygonJson("[pt]").build(),
                 AnalysisDetectedIssue.builder().analysisResult(lowerFront)
-                        .lesionType(LesionType.PLAQUE).toothNumber(31).polygonJson("[]").build()
+                        .lesionType(LesionType.CALCULUS).toothNumber(32).confidence(0.6).polygonJson("[]").build()
         ));
 
         MeshCoordinateResponse response = aiAnalysisService.getMeshCoordinates(USER_ID, SESSION_ID);
 
         assertThat(response.getSessionId()).isEqualTo(SESSION_ID);
-        assertThat(response.getMeshData()).singleElement().satisfies(mesh -> {
-            assertThat(mesh.getViewType()).isEqualTo(ZONE.name());
-            assertThat(mesh.getIssues())
-                    .extracting(MeshCoordinateResponse.IssueData::getLesionType,
-                            MeshCoordinateResponse.IssueData::getToothNumber)
-                    .containsExactly(
-                            org.assertj.core.groups.Tuple.tuple(LesionType.CALCULUS, 41),
-                            org.assertj.core.groups.Tuple.tuple(LesionType.CALCULUS, null),
-                            org.assertj.core.groups.Tuple.tuple(LesionType.PLAQUE, 31));
-            assertThat(mesh.getIssues()).allSatisfy(i -> assertThat(i.getPolygon()).isEqualTo(polygon));
-        });
+        assertThat(response.getLesions())
+                .extracting(MeshCoordinateResponse.Lesion::getToothNumber,
+                        MeshCoordinateResponse.Lesion::getSurfaceType,
+                        MeshCoordinateResponse.Lesion::getLesionType,
+                        l -> l.getPolygon().get(0).getU(),
+                        l -> l.getPolygon().get(0).getV())
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(11, SurfaceType.INNER, LesionType.CALCULUS, 0.8, 0.7),
+                        org.assertj.core.groups.Tuple.tuple(31, SurfaceType.INNER, LesionType.PLAQUE, 0.2, 0.7),
+                        org.assertj.core.groups.Tuple.tuple(43, SurfaceType.OUTER, LesionType.CALCULUS, 0.8, 0.7));
     }
 }

@@ -102,7 +102,7 @@ public class AiAnalysisService {
                     : aiAnalysisClient.analyzeWhite(taskId, scanImageId, imageResource, filename,
                             request.getViewType(), sessionId);
 
-            normalizeIssuePolygons(response, imageWidthOf(scanImage), imageHeightOf(scanImage));
+            toToothLocalPolygons(response, imageWidthOf(scanImage), imageHeightOf(scanImage));
 
             // 저장된 엔티티를 정본으로 삼아 응답 DTO 의 구역 점수 필드를 되채운다
             // (백색광 = FastAPI 값, UV = Spring 이 형광 치태 비율로 계산한 값).
@@ -125,18 +125,7 @@ public class AiAnalysisService {
     }
 
     /**
-     * 촬영 직후 경량 화질/구도 판정. ScanImage/AnalysisResult 등 아무것도 저장하지
-     * 않는다 — 판정 결과만 반환하고 버린다. 정식 저장은 기존 업로드/분석 API가 담당한다.
-     *
-     * <p>fail-open 정책: 이 판정은 촬영 1장(최대 13장)마다 호출되는 보조 안전장치다.
-     * AI 서버가 일시적으로 응답하지 않는다고 매 컷 촬영 자체가 막히면, 사용자는
-     * AI 서버가 복구될 때까지 아예 촬영을 진행할 수 없다 — 그게 이 API가 없던
-     * 기존 플로우보다 더 나쁜 경험이다. 최종 안전망은 여전히 정식 분석
-     * ({@link #analyzeSession})이 담당하므로, AI 서버 연결 실패
-     * (AI_QUALITY_CHECK_UNAVAILABLE)는 "일단 통과"로 넘긴다. 반면 FastAPI가 응답은
-     * 했지만 우리 요청 자체를 거부한 경우(AI_QUALITY_CHECK_INVALID_REQUEST, 예: 알 수
-     * 없는 zone)는 인프라 문제가 아니라 컨트랙트 버그일 가능성이 높으므로 숨기지
-     * 않고 그대로 에러를 전파한다.
+     * 촬영 직후 경량 화질/구도 판정
      */
     @Transactional(readOnly = true)
     public CaptureQualityResponse checkCaptureQuality(
@@ -171,23 +160,8 @@ public class AiAnalysisService {
 
     /**
      * 세션 단위 AI 분석.
-     *
-     * <p>호출 순서 (FastAPI v12 계약): zone 별로 백색광을 먼저 끝까지(calculus → report) 분석하고,
-     * 같은 zone 의 UV 는 plaque-fluorescence 호출 시 백색광 taskId 를 calculus_task_id 로 넘긴다.
-     * FastAPI 가 메모리의 백색광 치석 결과를 읽어 겹친 영역을 치태 후보에서 빼므로(§5.3),
-     * 모든 task 의 cleanup 은 세션의 모든 이미지 분석이 끝난 뒤 finally 에서 한다.
-     *
      * @param target 필터링할 병변 타입 (null 이면 전체)
-     *               ⚠️ 이 필터는 issues(원시 병변 목록)에만 적용된다.
-     *               teeth/toothStatuses/totalScore 는 FastAPI 가 모든 병변 타입을
-     *               포함해 계산한 값이라, target 을 걸면 "점수는 치태 포함, 목록은
-     *               치석만"인 불일치가 생긴다. 치태 모델 도입 시 이 필터를 FastAPI
-     *               로 내리거나 제거할 것.
-     * @return 이미지별 결과 + zone 가중 평균 세션 점수를 함께 담은 결과.
-     *         🆕 기존엔 List&lt;AiAnalyzeResponse&gt; 만 반환해 세션 점수
-     *         (computeSessionScore) 가 메서드 내부 로그로만 남고 호출부로 전달되지
-     *         않았다 — ScanSessionService 가 zone 가중치 없는 단순 평균을 따로
-     *         계산해야 했던 이유. 이제 계산된 값을 그대로 실어 보낸다.
+     * @return 이미지별 결과 + zone 가중 평균 세션 점수를 함께 담은 결과
      */
     @Transactional
     public SessionAnalysisResult analyzeSession(Long userId, Long sessionId, LesionType target) {
@@ -210,9 +184,6 @@ public class AiAnalysisService {
         List<AiAnalyzeResponse> totalResponses = new ArrayList<>();
 
         // 구역 → (병변 타입 → zoneScore).
-        //   한 구역을 백색광(치석)·UV(치태)로 나눠 찍으면 이미지가 2장이라 구역 점수도 2개
-        //   나온다. 예전처럼 viewType 을 키로 바로 덮어쓰면 나중에 처리된 광원이 앞쪽을
-        //   지워버리므로, 병변 타입별로 따로 모아두고 루프가 끝난 뒤 합성한다.
         Map<ViewType, Map<LesionType, Double>> zoneScoresByLesion = new LinkedHashMap<>();
         Set<ViewType> capturedZones = new LinkedHashSet<>();
         int failedCount = 0;
@@ -277,7 +248,7 @@ public class AiAnalysisService {
                                 .build();
                     }
 
-                    normalizeIssuePolygons(analyzeResponse, imageWidthOf(image), imageHeightOf(image));
+                    toToothLocalPolygons(analyzeResponse, imageWidthOf(image), imageHeightOf(image));
 
                     // 책임 경계:
                     //   백색광 — FastAPI(report.zoneScore/zoneValid/scoreVersion) 값이 정본. 재계산하지 않는다.
@@ -324,19 +295,12 @@ public class AiAnalysisService {
                             .scoreVersion(scoreVersion)
                             .build();
 
-                    // ★ 치아 단위 결과 저장.
-                    //   v1 은 이 저장이 아예 빠져 있어 areaRatio/toothScore 가 DB 에 남지 않았다.
-                    //   DAMAGE_K 를 실데이터로 튜닝하거나 과거 점수를 소급 재계산하려면
-                    //   이 테이블이 원본이 되어야 한다.
-                    //   🆕 getTeeth() 는 원본 폴리곤 목록(ToothAreaResult, 위험도 정보 없음)이라
-                    //   타입이 안 맞았다. 위험도가 실려있는 toothStatuses 를 넘겨야 한다.
+                    // ★ 치아 단위 결과 저장
                     saveToothStatuses(savedResult, analyzeResponse.getToothStatuses());
 
                     saveDetectedIssues(savedResult, analyzeResponse.getIssues());
 
                     if (zoneValid) {
-                        // 이 이미지가 무엇을 측정했는지는 광원이 결정한다(UV=치태, 백색광=치석).
-                        // 같은 구역·같은 광원 이미지가 여러 장이면 더 나쁜 점수를 남긴다.
                         LesionType measured = image.getLightType() == LightType.UV_LIGHT
                                 ? LesionType.PLAQUE
                                 : LesionType.CALCULUS;
@@ -354,8 +318,6 @@ public class AiAnalysisService {
                     totalResponses.add(analyzeResponse);
 
                 } catch (Exception e) {
-                    // 이미지 1장의 실패가 세션 전체를 죽이지 않도록 격리한다.
-                    // 9장 중 1장이 흐릿해서 전부 날아가면 사용자는 처음부터 다시 찍어야 한다.
                     failedCount++;
                     log.error("이미지 ID {} (zone={}, light={}) 분석 실패 — 건너뜀",
                             image.getId(), image.getViewType(), image.getLightType(), e);
@@ -370,19 +332,14 @@ public class AiAnalysisService {
                 }
             }
         } finally {
-            // 백색광 task 는 같은 zone UV 의 plaque-fluorescence 가 끝날 때까지 남아 있어야
-            // 하므로 정리는 반드시 루프가 끝난 뒤에 한다.
             createdTaskIds.forEach(aiAnalysisClient::cleanupTask);
         }
 
-        // 모든 이미지가 실패했다면 세션 자체를 실패로 본다.
         if (failedCount == scanImages.size()) {
             session.updateStatus(ScanSessionStatus.FAILED);
             throw new AiAnalysisHandler(ErrorCode.AI_SERVER_RESPONSE_ERROR);
         }
 
-        // 치석 점수와 치태 점수를 구역 단위로 합친 뒤에야 유효/무효 구역이 확정된다.
-        //   (백색광은 실패했어도 UV 가 성공했다면 그 구역은 여전히 유효하다)
         Map<ViewType, Double> zoneScores = ScoreCalculator.combineZoneScores(zoneScoresByLesion);
         List<ViewType> invalidZones = capturedZones.stream()
                 .filter(zone -> !zoneScores.containsKey(zone))
@@ -395,9 +352,7 @@ public class AiAnalysisService {
 
         // TODO(v2.1): ScanSession 에 capture_mode / session_score / oral_health_score /
         //   data_confidence 컬럼을 추가한 뒤 아래를 활성화할 것.
-        //   oralHealthScore 는 이 세션만으로 구할 수 없다. 사용자의 "구역별 최신 측정치"를
-        //   analysis_result(view_type, created_at) 파생 쿼리로 모아 노후화 감쇠를 적용해야 한다.
-        //
+
         //   session.updateScores(sessionScore,
         //           scoreService.computeOralHealthScore(userId),
         //           scoreService.computeDataConfidence(userId));
@@ -473,45 +428,73 @@ public class AiAnalysisService {
     }
 
     // ==================================================================
-    // 좌표 정규화
+    // 좌표 변환: 사진 기준 → 치아 bbox 기준
     // ==================================================================
 
     /**
-     * 병변 polygon 을 0~1 로 정규화한다.
+     * 병변 polygon 을 "검출된 치아 bbox 기준" (u, v) 로 바꾼다. 결과가 그대로 저장된다.
      *
-     * <p>치아 polygon 정규화는 제거됐다. 프론트가 치아별 비율 색상 방식으로 바뀌면서
-     * ToothStatusResult 에 polygon 이 없어졌기 때문.
+     * <p>3D 오버레이는 FDI 번호 + 치아 안 상대 위치만 있으면 되므로, 사진 기준 좌표와 치아 bbox 를
+     * 따로 저장하지 않고 분석 시점에 한 번 접어서 저장한다.
      */
-    private void normalizeIssuePolygons(AiAnalyzeResponse response, int imageWidth, int imageHeight) {
+    private void toToothLocalPolygons(AiAnalyzeResponse response, int imageWidth, int imageHeight) {
         if (imageWidth <= 0 || imageHeight <= 0) {
             throw new AiAnalysisHandler(ErrorCode.SCAN_IMAGE_FILE_NOT_READABLE);
         }
-
-        // FastAPI 는 긴 변이 FASTAPI_PREPROCESS_MAX_SIDE 를 넘으면 축소한 이미지에서 polygon 을 낸다.
-        // 분모도 같은 방식(긴 변 기준 배율, int 절삭)으로 맞춘다. 긴 변이 이하면 배율 1.
-        // 치석 polygon 과 UV 치태 영역(plaqueRegions → issues) 모두 이 한 배율을 쓴다.
-        int[] size = fastApiCoordinateSize(imageWidth, imageHeight);
-        int width = size[0];
-        int height = size[1];
 
         if (response.getIssues() == null) {
             return;
         }
 
+        // FastAPI 는 긴 변이 FASTAPI_PREPROCESS_MAX_SIDE 를 넘으면 축소한 이미지에서 polygon 을 낸다.
+        // 치아 polygon 과 병변 polygon(치석, UV 치태 영역) 모두 같은 좌표계라 한 배율로 정규화한다.
+        int[] size = fastApiCoordinateSize(imageWidth, imageHeight);
+        int width = size[0];
+        int height = size[1];
+
+        // FDI → 그 사진에서 검출된 치아 bbox (사진 기준 0~1). 번호 없는 치아는 매핑 대상이 아니다.
+        Map<Integer, ToothLocalCoordinateMapper.Bbox> bboxByTooth = new HashMap<>();
+        if (response.getTeeth() != null) {
+            for (ToothAreaResult tooth : response.getTeeth()) {
+                if (tooth.getToothNumber() == null) {
+                    continue;
+                }
+                ToothLocalCoordinateMapper.Bbox bbox =
+                        ToothLocalCoordinateMapper.bboxOf(normalizePoints(tooth.getPolygon(), width, height));
+                if (bbox != null) {
+                    bboxByTooth.putIfAbsent(tooth.getToothNumber(), bbox);
+                }
+            }
+        }
+
         for (DetectedIssueResult issue : response.getIssues()) {
-            if (issue.getPolygon() == null || issue.getPolygon().isEmpty()) {
+            ToothLocalCoordinateMapper.Bbox bbox =
+                    issue.getToothNumber() == null ? null : bboxByTooth.get(issue.getToothNumber());
+            if (bbox == null) {
+                if (issue.getToothNumber() != null) {
+                    log.warn("[TOOTH_LOCAL] 치아 polygon 없음 → 병변 좌표 비움. toothNumber={}, lesionType={}",
+                            issue.getToothNumber(), issue.getLesionType());
+                }
+                issue.updatePolygon(List.of());
                 continue;
             }
 
-            List<PolygonPoint> normalized = issue.getPolygon().stream()
-                    .map(p -> PolygonPoint.builder()
-                            .x(Math.round((p.getX() / width) * 1000) / 1000.0)
-                            .y(Math.round((p.getY() / height) * 1000) / 1000.0)
-                            .build())
-                    .toList();
-
-            issue.updatePolygon(normalized);
+            issue.updatePolygon(ToothLocalCoordinateMapper.toToothLocal(
+                    normalizePoints(issue.getPolygon(), width, height), bbox));
         }
+    }
+
+    /** FastAPI 픽셀 좌표 → 사진 기준 0~1. 반올림은 치아 기준 변환 뒤에 한 번만 한다. */
+    private static List<PolygonPoint> normalizePoints(List<PolygonPoint> polygon, int width, int height) {
+        if (polygon == null || polygon.isEmpty()) {
+            return List.of();
+        }
+        return polygon.stream()
+                .map(p -> PolygonPoint.builder()
+                        .x(p.getX() / width)
+                        .y(p.getY() / height)
+                        .build())
+                .toList();
     }
 
     /** FastAPI 가 polygon 을 계산한 좌표계 크기 (main_v12._resize_long_side_np 와 동일 규칙). */
@@ -562,26 +545,34 @@ public class AiAnalysisService {
             throw new AiAnalysisHandler(ErrorCode.AI_REPORT_RESULT_EMPTY);
         }
 
-        Map<String, List<MeshCoordinateResponse.IssueData>> groupedByView = new HashMap<>();
-
+        // 저장된 polygon 은 이미 치아 bbox 기준 (u, v). 여기서는 구역만으로 정해지는
+        // 좌우 반전과 표면(surfaceType)만 입히고, 치아에 매핑되지 않은 병변(빈 polygon)은 뺀다.
+        List<MeshCoordinateResponse.Lesion> lesions = new ArrayList<>();
         for (AnalysisDetectedIssue issue : detectionIssues) {
-            List<PolygonPoint> polygonPoints = parsePolygonJson(issue.getPolygonJson());
+            if (issue.getToothNumber() == null) {
+                continue;
+            }
+            List<PolygonPoint> polygon = parsePolygonJson(issue.getPolygonJson());
+            if (polygon.isEmpty()) {
+                continue;
+            }
 
-            MeshCoordinateResponse.IssueData issueData = new MeshCoordinateResponse.IssueData(
-                    issue.getLesionType(),
+            ViewType viewType = issue.getAnalysisResult().getViewType();
+            List<MeshCoordinateResponse.ToothLocalPoint> points = polygon.stream()
+                    .map(p -> new MeshCoordinateResponse.ToothLocalPoint(
+                            ToothLocalCoordinateMapper.mirrorU(p.getX(), viewType),
+                            p.getY()))
+                    .toList();
+
+            lesions.add(new MeshCoordinateResponse.Lesion(
                     issue.getToothNumber(),
-                    polygonPoints
-            );
-
-            String viewTypeName = issue.getAnalysisResult().getViewType().name();
-            groupedByView.computeIfAbsent(viewTypeName, k -> new ArrayList<>()).add(issueData);
+                    ToothLocalCoordinateMapper.surfaceTypeOf(viewType),
+                    issue.getLesionType(),
+                    points
+            ));
         }
 
-        List<MeshCoordinateResponse.MeshData> meshDataList = groupedByView.entrySet().stream()
-                .map(entry -> new MeshCoordinateResponse.MeshData(entry.getKey(), entry.getValue()))
-                .toList();
-
-        return new MeshCoordinateResponse(sessionId, meshDataList);
+        return new MeshCoordinateResponse(sessionId, lesions);
     }
 
     private List<PolygonPoint> parsePolygonJson(String json) {
