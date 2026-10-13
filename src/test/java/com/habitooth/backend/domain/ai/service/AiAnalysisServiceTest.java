@@ -1,14 +1,17 @@
 package com.habitooth.backend.domain.ai.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.habitooth.backend.domain.ai.client.FastApiAiAnalysisClient;
 import com.habitooth.backend.domain.ai.dto.response.AiAnalyzeResponse;
 import com.habitooth.backend.domain.ai.dto.response.CalculusCrossCheckResult;
 import com.habitooth.backend.domain.ai.dto.response.CaptureQualityResponse;
 import com.habitooth.backend.domain.ai.dto.response.DetectedIssueResult;
+import com.habitooth.backend.domain.ai.dto.response.MeshCoordinateResponse;
 import com.habitooth.backend.domain.ai.dto.response.PolygonPoint;
 import com.habitooth.backend.domain.ai.dto.response.SessionAnalysisResult;
 import com.habitooth.backend.domain.ai.dto.response.ToothStatusResult;
+import com.habitooth.backend.domain.ai.entity.AnalysisDetectedIssue;
 import com.habitooth.backend.domain.ai.entity.AnalysisResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
 import com.habitooth.backend.domain.ai.repository.AnalysisDetectedIssueRepository;
@@ -437,5 +440,42 @@ class AiAnalysisServiceTest {
         assertThat(AiAnalysisService.fastApiCoordinateSize(1920, 1080)).containsExactly(1600, 900);
         assertThat(AiAnalysisService.fastApiCoordinateSize(1080, 1920)).containsExactly(900, 1600);
         assertThat(AiAnalysisService.fastApiCoordinateSize(4032, 3024)).containsExactly(1600, 1200);
+    }
+
+    // ==================================================================
+    // getMeshCoordinates — 3D 오버레이용 병변 좌표
+    // ==================================================================
+
+    @Test
+    @DisplayName("3D 좌표 응답에 병변별 FDI 치아 번호를 실어 보낸다 (치아 미매핑 병변은 null)")
+    void getMeshCoordinates_includesToothNumber() throws Exception {
+        when(scanSessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(session));
+
+        AnalysisResult lowerFront = AnalysisResult.builder().viewType(ZONE).build();
+        List<PolygonPoint> polygon = List.of(PolygonPoint.builder().x(0.5).y(0.5).build());
+        when(objectMapper.readValue(anyString(), any(TypeReference.class))).thenReturn(polygon);
+        when(analysisDetectedIssueRepository.findAllBySessionId(SESSION_ID)).thenReturn(List.of(
+                AnalysisDetectedIssue.builder().analysisResult(lowerFront)
+                        .lesionType(LesionType.CALCULUS).toothNumber(41).confidence(0.8).polygonJson("[]").build(),
+                AnalysisDetectedIssue.builder().analysisResult(lowerFront)
+                        .lesionType(LesionType.CALCULUS).toothNumber(null).confidence(0.6).polygonJson("[]").build(),
+                AnalysisDetectedIssue.builder().analysisResult(lowerFront)
+                        .lesionType(LesionType.PLAQUE).toothNumber(31).polygonJson("[]").build()
+        ));
+
+        MeshCoordinateResponse response = aiAnalysisService.getMeshCoordinates(USER_ID, SESSION_ID);
+
+        assertThat(response.getSessionId()).isEqualTo(SESSION_ID);
+        assertThat(response.getMeshData()).singleElement().satisfies(mesh -> {
+            assertThat(mesh.getViewType()).isEqualTo(ZONE.name());
+            assertThat(mesh.getIssues())
+                    .extracting(MeshCoordinateResponse.IssueData::getLesionType,
+                            MeshCoordinateResponse.IssueData::getToothNumber)
+                    .containsExactly(
+                            org.assertj.core.groups.Tuple.tuple(LesionType.CALCULUS, 41),
+                            org.assertj.core.groups.Tuple.tuple(LesionType.CALCULUS, null),
+                            org.assertj.core.groups.Tuple.tuple(LesionType.PLAQUE, 31));
+            assertThat(mesh.getIssues()).allSatisfy(i -> assertThat(i.getPolygon()).isEqualTo(polygon));
+        });
     }
 }

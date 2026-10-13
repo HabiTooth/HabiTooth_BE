@@ -22,6 +22,7 @@ public class MeshCoordinateResponse {
     @AllArgsConstructor
     public static class IssueData {
         private LesionType lesionType; // CALCULUS, PLAQUE
+        private Integer toothNumber; // FDI 번호. 치아에 매핑되지 않은 병변(치석)은 null
         private List<PolygonPoint> polygon; // 정규화 좌표 리스트
     }
 }

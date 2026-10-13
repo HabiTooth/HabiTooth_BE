@@ -569,6 +569,7 @@ public class AiAnalysisService {
 
             MeshCoordinateResponse.IssueData issueData = new MeshCoordinateResponse.IssueData(
                     issue.getLesionType(),
+                    issue.getToothNumber(),
                     polygonPoints
             );
 
