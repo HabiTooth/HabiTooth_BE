@@ -49,6 +49,7 @@ esp32/demo_cameraWebServer_test/config.h
 ### CLAUDE
 CLAUDE.md
 .claude/settings.json
+.claude/
 
 ### UI
 /ui/

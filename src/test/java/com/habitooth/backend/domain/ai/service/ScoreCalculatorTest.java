@@ -1,12 +1,17 @@
 package com.habitooth.backend.domain.ai.service;
 
+import com.habitooth.backend.domain.ai.dto.response.ToothStatusResult;
 import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.common.type.ViewType;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -119,6 +124,96 @@ class ScoreCalculatorTest {
                 byLesion.put(LesionType.PLAQUE, plaque);
             }
             return byLesion;
+        }
+    }
+
+    /**
+     * 백색광 zoneScore 출처를 Spring 재계산 → FastAPI(report.zoneScore)로 바꿔도
+     * combineZoneScore 입력이 달라지지 않는지 확인한다.
+     *
+     * <p>{@link #fastApiZoneScore} 는 main_v12.py 의 {@code _tooth_score} + {@code _calculate_zone_metrics}
+     * 를 그대로 옮긴 것이다(파이썬 round 는 이진 부동소수의 정확한 값에 HALF_EVEN).
+     */
+    @Nested
+    @DisplayName("FastAPI zoneScore 를 combineZoneScore 입력으로 쓸 때")
+    class FastApiZoneScoreInput {
+
+        @Test
+        @DisplayName("FDI 중복이 없고 치아 점수가 소수 1자리로 떨어지면 Spring 산식과 정확히 같다 → 합성 결과도 같다")
+        void identicalForTypicalInput() {
+            List<ToothStatusResult> teeth = teeth(new int[]{31, 32, 41, 42}, new double[]{0.0, 2.5, 7.0, 12.3});
+
+            Double spring = ScoreCalculator.zoneScore(teeth);
+            Double fastApi = fastApiZoneScore(teeth);
+
+            assertThat(fastApi).isEqualTo(spring);
+            assertThat(ScoreCalculator.combineZoneScore(fastApi, 70.0))
+                    .isEqualTo(ScoreCalculator.combineZoneScore(spring, 70.0));
+        }
+
+        @Test
+        @DisplayName("치아 점수가 소수 2자리 이상이면 FastAPI 의 치아 단위 반올림 때문에 최대 0.1 차이가 날 수 있다")
+        void differsAtMostByRoundingOtherwise() {
+            List<ToothStatusResult> teeth = teeth(new int[]{31, 32, 41}, new double[]{1.17, 4.83, 9.05});
+
+            Double spring = ScoreCalculator.zoneScore(teeth);
+            Double fastApi = fastApiZoneScore(teeth);
+
+            assertThat(fastApi).isCloseTo(spring, within(0.1 + 1e-9));
+            assertThat(ScoreCalculator.combineZoneScore(fastApi, 70.0))
+                    .isCloseTo(ScoreCalculator.combineZoneScore(spring, 70.0), within(0.1 + 1e-9));
+        }
+
+        @Test
+        @DisplayName("같은 FDI 가 중복되면 FastAPI 는 치아별 최저점 1개만 센다 (Spring 산식은 중복 그대로 평균)")
+        void fastApiDeduplicatesByFdi() {
+            List<ToothStatusResult> teeth = teeth(new int[]{31, 31, 32, 41}, new double[]{0.0, 10.0, 0.0, 0.0});
+
+            // FastAPI: {31:70, 32:100, 41:100} → 0.7×90 + 0.3×70 = 84.0
+            assertThat(fastApiZoneScore(teeth)).isEqualTo(84.0);
+            // Spring 산식: {100, 70, 100, 100} → 0.7×92.5 + 0.3×70 = 85.75 → 85.8
+            assertThat(ScoreCalculator.zoneScore(teeth)).isEqualTo(85.8);
+        }
+
+        @Test
+        @DisplayName("FDI 확정 치아 3개 미만이면 둘 다 무효(null) → 그 구역은 UV 치태 점수만으로 합성된다")
+        void bothInvalidBelowMinimumTeeth() {
+            List<ToothStatusResult> teeth = teeth(new int[]{31, 32}, new double[]{0.0, 5.0});
+
+            assertThat(fastApiZoneScore(teeth)).isNull();
+            assertThat(ScoreCalculator.zoneScore(teeth)).isNull();
+            assertThat(ScoreCalculator.combineZoneScore(fastApiZoneScore(teeth), 70.0)).isEqualTo(82.0);
+        }
+
+        private List<ToothStatusResult> teeth(int[] fdis, double[] areaRatios) {
+            List<ToothStatusResult> teeth = new java.util.ArrayList<>();
+            for (int i = 0; i < fdis.length; i++) {
+                teeth.add(ToothStatusResult.builder()
+                        .toothNumber(fdis[i])
+                        .lesionType(LesionType.CALCULUS)
+                        .areaRatio(areaRatios[i])
+                        .build());
+            }
+            return teeth;
+        }
+
+        /** main_v12._calculate_zone_metrics 미러 (DAMAGE_K=3.0, ZONE_MIN_TOOTH_COUNT=3). */
+        private Double fastApiZoneScore(List<ToothStatusResult> teeth) {
+            Map<Integer, Double> scoreByFdi = new HashMap<>();
+            for (ToothStatusResult t : teeth) {
+                double toothScore = pyRound1(Math.max(0.0, 100.0 - 3.0 * t.getAreaRatio()));
+                scoreByFdi.merge(t.getToothNumber(), toothScore, Math::min);
+            }
+            if (scoreByFdi.size() < 3) {
+                return null;
+            }
+            double avg = scoreByFdi.values().stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
+            double min = scoreByFdi.values().stream().mapToDouble(Double::doubleValue).min().orElse(0.0);
+            return pyRound1(0.7 * avg + 0.3 * min);
+        }
+
+        private double pyRound1(double value) {
+            return new BigDecimal(value).setScale(1, RoundingMode.HALF_EVEN).doubleValue();
         }
     }
 }

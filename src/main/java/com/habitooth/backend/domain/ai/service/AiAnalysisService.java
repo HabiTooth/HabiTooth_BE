@@ -3,6 +3,7 @@ package com.habitooth.backend.domain.ai.service;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.habitooth.backend.domain.ai.client.FastApiAiAnalysisClient;
+import com.habitooth.backend.domain.ai.converter.AiAnalysisConverter;
 import com.habitooth.backend.domain.ai.dto.request.AiAnalyzeRequest;
 import com.habitooth.backend.domain.ai.dto.response.*;
 import com.habitooth.backend.domain.ai.event.SessionAnalyzedEvent;
@@ -37,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -64,29 +66,46 @@ public class AiAnalysisService {
     private final UserMissingToothRepository userMissingToothRepository;
     private final ApplicationEventPublisher eventPublisher;
 
-    // 점수 산식(치아/구역/세션)은 ScoreCalculator 로 일원화했다.
+    // UV(형광 치태) 이미지의 치아/구역 점수 산식 버전. 백색광은 FastAPI 가 준 scoreVersion 을 저장한다.
     private static final String SCORE_VERSION = ScoreCalculator.SCORE_VERSION;
 
+    /**
+     * FastAPI 전처리(PP_MAX_SIDE)는 긴 변이 이 값보다 크면 축소한 뒤 추론하므로 응답 polygon 도
+     * 축소된 좌표계다. 정규화 분모를 같은 크기로 맞추기 위해 미러링한다(긴 변이 이하면 배율 1).
+     * ⚠️ main_v12.py 의 PP_MAX_SIDE 를 바꾸면 여기도 함께 바꿀 것 (0 이면 축소 없음).
+     */
+    static final int FASTAPI_PREPROCESS_MAX_SIDE = 1600;
+
+    /**
+     * 단건 분석. 짝이 되는 백색광 task 를 알 수 없으므로 UV 는 calculus_task_id 없이 분석한다
+     * (FastAPI 가 치석 제외를 건너뛰고 calculusCrossCheck.applied=false 로 응답).
+     * 백색광/UV 짝 분석이 필요하면 세션 분석({@link #analyzeSession})을 쓸 것.
+     */
     public AiAnalyzeResponse analyzeSingleImage(Long userId, AiAnalyzeRequest request) {
         Long scanImageId = request.getScanImageId();
+        String taskId = null;
 
         try {
             Resource imageResource = scanImageService.getImageResource(userId, scanImageId);
             String filename = scanImageService.getImageFilename(userId, scanImageId);
+            ScanImage scanImage = scanImageService.getScanImage(userId, scanImageId);
+            Long sessionId = scanImage.getScanSession() != null ? scanImage.getScanSession().getId() : null;
 
             log.info("Calling AI client for scanImageId={}, viewType={}, lightType={}",
                     scanImageId, request.getViewType(), request.getLightType());
 
-            AiAnalyzeResponse response = aiAnalysisClient.analyze(
-                    scanImageId,
-                    imageResource,
-                    filename,
-                    request.getViewType(),
-                    request.getLightType()
-            );
+            taskId = aiAnalysisClient.initTask(getMissingTeethCsv(userId));
 
-            // 저장된 엔티티를 정본으로 삼아, 응답 DTO 에 구역 점수 필드를 되채운다.
-            // (FastAPI 는 zoneScore/zoneValid/scoreVersion 를 주지 않으므로 Spring 이 계산·소유한다)
+            AiAnalyzeResponse response = request.getLightType() == LightType.UV_LIGHT
+                    ? aiAnalysisClient.analyzeUv(taskId, scanImageId, imageResource, filename,
+                            request.getViewType(), sessionId, null)
+                    : aiAnalysisClient.analyzeWhite(taskId, scanImageId, imageResource, filename,
+                            request.getViewType(), sessionId);
+
+            normalizeIssuePolygons(response, imageWidthOf(scanImage), imageHeightOf(scanImage));
+
+            // 저장된 엔티티를 정본으로 삼아 응답 DTO 의 구역 점수 필드를 되채운다
+            // (백색광 = FastAPI 값, UV = Spring 이 형광 치태 비율로 계산한 값).
             AnalysisResult saved = analysisResultService.save(userId, scanImageId, response);
 
             return response.toBuilder()
@@ -100,6 +119,8 @@ public class AiAnalysisService {
         } catch (Exception e) {
             log.error("Error during analyzeSingleImage for scanImageId={}", scanImageId, e);
             throw e;
+        } finally {
+            aiAnalysisClient.cleanupTask(taskId);
         }
     }
 
@@ -128,12 +149,7 @@ public class AiAnalysisService {
         scanSessionRepository.findByIdAndUserIdAndDeletedAtIsNull(sessionId, userId)
                 .orElseThrow(() -> new ScanHandler(ErrorCode.SESSION_NOT_FOUND));
 
-        List<Integer> missingTeeth = userMissingToothRepository.findAllByUserId(userId).stream()
-                .map(UserMissingTooth::getToothNumber)
-                .toList();
-        String missingTeethCsv = missingTeeth.isEmpty()
-                ? null
-                : missingTeeth.stream().map(String::valueOf).collect(Collectors.joining(","));
+        String missingTeethCsv = getMissingTeethCsv(userId);
 
         try {
             return aiAnalysisClient.checkQuality(
@@ -155,6 +171,11 @@ public class AiAnalysisService {
 
     /**
      * 세션 단위 AI 분석.
+     *
+     * <p>호출 순서 (FastAPI v12 계약): zone 별로 백색광을 먼저 끝까지(calculus → report) 분석하고,
+     * 같은 zone 의 UV 는 plaque-fluorescence 호출 시 백색광 taskId 를 calculus_task_id 로 넘긴다.
+     * FastAPI 가 메모리의 백색광 치석 결과를 읽어 겹친 영역을 치태 후보에서 빼므로(§5.3),
+     * 모든 task 의 cleanup 은 세션의 모든 이미지 분석이 끝난 뒤 finally 에서 한다.
      *
      * @param target 필터링할 병변 타입 (null 이면 전체)
      *               ⚠️ 이 필터는 issues(원시 병변 목록)에만 적용된다.
@@ -196,130 +217,162 @@ public class AiAnalysisService {
         Set<ViewType> capturedZones = new LinkedHashSet<>();
         int failedCount = 0;
 
-        for (ScanImage image : scanImages) {
-            capturedZones.add(image.getViewType());
+        // zone 순서 → 같은 zone 안에서는 백색광 먼저. (session, view, light) 유니크라 zone 당 최대 한 쌍.
+        List<ScanImage> orderedImages = scanImages.stream()
+                .sorted(Comparator.comparing(ScanImage::getViewType)
+                        .thenComparing(image -> image.getLightType() == LightType.UV_LIGHT ? 1 : 0))
+                .toList();
 
-            try {
-                Resource imageResource = scanImageService.getImageResource(userId, image.getId());
-                String filename = scanImageService.getImageFilename(userId, image.getId());
+        String missingTeethCsv = getMissingTeethCsv(userId);
+        // 분석에 성공한 백색광 task 만 등록 → 같은 zone UV 의 calculus_task_id 로 쓴다.
+        Map<ViewType, String> whiteTaskIdByZone = new EnumMap<>(ViewType.class);
+        List<String> createdTaskIds = new ArrayList<>();
 
-                AiAnalyzeResponse analyzeResponse = aiAnalysisClient.analyze(
-                        image.getId(),
-                        imageResource,
-                        filename,
-                        image.getViewType(),
-                        image.getLightType()
-                );
+        try {
+            for (ScanImage image : orderedImages) {
+                capturedZones.add(image.getViewType());
+                boolean isUv = image.getLightType() == LightType.UV_LIGHT;
 
-                List<DetectedIssueResult> sourceIssues = analyzeResponse.getIssues() != null
-                        ? analyzeResponse.getIssues()
-                        : new ArrayList<>();
+                try {
+                    Resource imageResource = scanImageService.getImageResource(userId, image.getId());
+                    String filename = scanImageService.getImageFilename(userId, image.getId());
 
-                List<DetectedIssueResult> activeIssues = new ArrayList<>(sourceIssues);
+                    String taskId = aiAnalysisClient.initTask(missingTeethCsv);
+                    createdTaskIds.add(taskId);
 
-                if (target != null) {
-                    activeIssues = sourceIssues.stream()
-                            .filter(issue -> issue.getLesionType() == target)
-                            .toList();
+                    AiAnalyzeResponse analyzeResponse;
+                    if (isUv) {
+                        String calculusTaskId = whiteTaskIdByZone.get(image.getViewType());
+                        if (calculusTaskId == null) {
+                            log.warn("[AI_UV] zone={} 백색광 분석 결과 없음(미촬영/실패) → calculus_task_id 없이 UV 분석",
+                                    image.getViewType());
+                        }
+                        analyzeResponse = aiAnalysisClient.analyzeUv(
+                                taskId, image.getId(), imageResource, filename,
+                                image.getViewType(), sessionId, calculusTaskId);
+                    } else {
+                        analyzeResponse = aiAnalysisClient.analyzeWhite(
+                                taskId, image.getId(), imageResource, filename,
+                                image.getViewType(), sessionId);
+                        whiteTaskIdByZone.put(image.getViewType(), taskId);
+                    }
 
-                    // ⚠️ target 필터는 issues(원시 병변 목록)에만 적용한다.
-                    //    toBuilder() 로 issues 만 갈아끼워 나머지 필드(zoneScore/toothStatuses/
-                    //    totalCalculusRatio/scoreVersion 등)가 절대 유실되지 않게 한다.
-                    //    (기존엔 builder() 로 새로 만들면서 새 점수 필드가 통째로 날아갔다)
+                    List<DetectedIssueResult> sourceIssues = analyzeResponse.getIssues() != null
+                            ? analyzeResponse.getIssues()
+                            : new ArrayList<>();
+
+                    List<DetectedIssueResult> activeIssues = new ArrayList<>(sourceIssues);
+
+                    if (target != null) {
+                        activeIssues = sourceIssues.stream()
+                                .filter(issue -> issue.getLesionType() == target)
+                                .toList();
+
+                        // ⚠️ target 필터는 issues(원시 병변 목록)에만 적용한다.
+                        //    toBuilder() 로 issues 만 갈아끼워 나머지 필드(zoneScore/toothStatuses/
+                        //    totalCalculusRatio/scoreVersion 등)가 절대 유실되지 않게 한다.
+                        //    (기존엔 builder() 로 새로 만들면서 새 점수 필드가 통째로 날아갔다)
+                        analyzeResponse = analyzeResponse.toBuilder()
+                                .issues(activeIssues)
+                                .build();
+                    }
+
+                    normalizeIssuePolygons(analyzeResponse, imageWidthOf(image), imageHeightOf(image));
+
+                    // 책임 경계:
+                    //   백색광 — FastAPI(report.zoneScore/zoneValid/scoreVersion) 값이 정본. 재계산하지 않는다.
+                    //   UV    — FastAPI 가 구역 점수를 주지 않으므로(null) 형광 치태 비율로 Spring 이 계산한다.
+                    //   두 광원의 합성(combineZoneScore)은 루프가 끝난 뒤 Spring 이 한다.
+                    boolean fastApiScored = AiAnalysisConverter.isFastApiScored(image, analyzeResponse);
+                    Double zoneScoreValue = fastApiScored
+                            ? analyzeResponse.getZoneScore()
+                            : ScoreCalculator.zoneScore(analyzeResponse.getToothStatuses());
+                    boolean zoneValid = fastApiScored
+                            ? Boolean.TRUE.equals(analyzeResponse.getZoneValid()) && zoneScoreValue != null
+                            : zoneScoreValue != null;
+                    String scoreVersion = fastApiScored ? analyzeResponse.getScoreVersion() : SCORE_VERSION;
+
+                    AnalysisResult savedResult = analysisResultRepository.saveAndFlush(
+                            AnalysisResult.builder()
+                                    .scanImage(image)
+                                    .analysisStatus(AnalysisStatus.SUCCESS)
+                                    .viewType(image.getViewType())
+                                    .aiTaskId(analyzeResponse.getTaskId())
+                                    .zoneScore(zoneScoreValue)
+                                    .zoneValid(zoneValid)
+                                    .detectedToothCount(analyzeResponse.getDetectedToothCount())
+                                    .scoreVersion(scoreVersion)
+                                    // 🆕 FastAPI report.summary 값을 그대로 영속화 — 이전에는
+                                    //    로그로만 찍고 버려져서, 나중에 히스토리 조회 시 매번
+                                    //    AnalysisToothArea 자식들을 다시 집계해야 했다.
+                                    .totalCalculusRatio(analyzeResponse.getTotalCalculusRatio())
+                                    .totalPlaqueRatio(analyzeResponse.getTotalPlaqueRatio())
+                                    // UV: 백색광 치석 2차 검증 결과(applied/reason/치아별 제외 픽셀). 백색광은 null.
+                                    .calculusCrossCheckJson(AiAnalysisConverter.toCalculusCrossCheckJson(
+                                            analyzeResponse.getCalculusCrossCheck()))
+                                    .recommendation(analyzeResponse.getRecommendation())
+                                    .build()
+                    );
+
+                    // 저장된 PK + Spring 이 계산한 구역 점수 필드를 응답 DTO 에 되채운다.
+                    //   ⛔ 이 되채움이 빠져 있어서 POST /analyze 응답의
+                    //      zoneScore/zoneValid/scoreVersion 이 전부 null 로 나갔다.
                     analyzeResponse = analyzeResponse.toBuilder()
-                            .issues(activeIssues)
+                            .analysisResultId(savedResult.getId())
+                            .zoneScore(zoneScoreValue)
+                            .zoneValid(zoneValid)
+                            .scoreVersion(scoreVersion)
                             .build();
+
+                    // ★ 치아 단위 결과 저장.
+                    //   v1 은 이 저장이 아예 빠져 있어 areaRatio/toothScore 가 DB 에 남지 않았다.
+                    //   DAMAGE_K 를 실데이터로 튜닝하거나 과거 점수를 소급 재계산하려면
+                    //   이 테이블이 원본이 되어야 한다.
+                    //   🆕 getTeeth() 는 원본 폴리곤 목록(ToothAreaResult, 위험도 정보 없음)이라
+                    //   타입이 안 맞았다. 위험도가 실려있는 toothStatuses 를 넘겨야 한다.
+                    saveToothStatuses(savedResult, analyzeResponse.getToothStatuses());
+
+                    saveDetectedIssues(savedResult, analyzeResponse.getIssues());
+
+                    if (zoneValid) {
+                        // 이 이미지가 무엇을 측정했는지는 광원이 결정한다(UV=치태, 백색광=치석).
+                        // 같은 구역·같은 광원 이미지가 여러 장이면 더 나쁜 점수를 남긴다.
+                        LesionType measured = image.getLightType() == LightType.UV_LIGHT
+                                ? LesionType.PLAQUE
+                                : LesionType.CALCULUS;
+
+                        zoneScoresByLesion
+                                .computeIfAbsent(image.getViewType(),
+                                        k -> new EnumMap<>(LesionType.class))
+                                .merge(measured, zoneScoreValue, Math::min);
+                    }
+
+                    log.info("[AI_SAVE] imageId={} zone={} light={} zoneScore={} teeth={} issues={}",
+                            image.getId(), image.getViewType(), image.getLightType(), zoneScoreValue,
+                            analyzeResponse.getTeeth().size(), analyzeResponse.getIssues().size());
+
+                    totalResponses.add(analyzeResponse);
+
+                } catch (Exception e) {
+                    // 이미지 1장의 실패가 세션 전체를 죽이지 않도록 격리한다.
+                    // 9장 중 1장이 흐릿해서 전부 날아가면 사용자는 처음부터 다시 찍어야 한다.
+                    failedCount++;
+                    log.error("이미지 ID {} (zone={}, light={}) 분석 실패 — 건너뜀",
+                            image.getId(), image.getViewType(), image.getLightType(), e);
+
+                    analysisResultRepository.save(
+                            AnalysisResult.builder()
+                                    .scanImage(image)
+                                    .analysisStatus(AnalysisStatus.FAILED)
+                                    .viewType(image.getViewType())
+                                    .build()
+                    );
                 }
-
-                // 파일 업로드 경로는 ImageIO 로 읽은 실제 해상도가 저장돼 있고,
-                // URL 만 받아 만든 행(ScanImageService.createImage)만 폴백을 탄다.
-                int imageWidth = image.getWidth() != null
-                        ? image.getWidth() : ScanImage.DEFAULT_WIDTH;
-                int imageHeight = image.getHeight() != null
-                        ? image.getHeight() : ScanImage.DEFAULT_HEIGHT;
-
-                normalizeIssuePolygons(analyzeResponse, imageWidth, imageHeight);
-
-                // FastAPI 는 구역 점수를 주지 않는다(report.totalScore 는 항상 null).
-                //   그래서 Spring 이 치아별 toothScore 로부터 직접 계산한다.
-                //   유효 치아 3개 미만이면 null → 그 구역은 무효로 본다.
-                //   ⚠️ zoneValid 는 아직 "zoneScore != null" 과 동치다. 13구역 완주 여부 등
-                //      dataConfidence 지표가 생기면 ScoreService 로 옮겨 재정의할 것.
-                Double zoneScoreValue = ScoreCalculator.zoneScore(analyzeResponse.getToothStatuses());
-                boolean zoneValid = zoneScoreValue != null;
-
-                AnalysisResult savedResult = analysisResultRepository.saveAndFlush(
-                        AnalysisResult.builder()
-                                .scanImage(image)
-                                .analysisStatus(AnalysisStatus.SUCCESS)
-                                .viewType(image.getViewType())
-                                .aiTaskId(analyzeResponse.getTaskId())
-                                .zoneScore(zoneScoreValue)
-                                .zoneValid(zoneValid)
-                                .detectedToothCount(analyzeResponse.getDetectedToothCount())
-                                .scoreVersion(SCORE_VERSION)
-                                // 🆕 FastAPI report.summary 값을 그대로 영속화 — 이전에는
-                                //    로그로만 찍고 버려져서, 나중에 히스토리 조회 시 매번
-                                //    AnalysisToothArea 자식들을 다시 집계해야 했다.
-                                .totalCalculusRatio(analyzeResponse.getTotalCalculusRatio())
-                                .totalPlaqueRatio(analyzeResponse.getTotalPlaqueRatio())
-                                .recommendation(analyzeResponse.getRecommendation())
-                                .build()
-                );
-
-                // 저장된 PK + Spring 이 계산한 구역 점수 필드를 응답 DTO 에 되채운다.
-                //   ⛔ 이 되채움이 빠져 있어서 POST /analyze 응답의
-                //      zoneScore/zoneValid/scoreVersion 이 전부 null 로 나갔다.
-                analyzeResponse = analyzeResponse.toBuilder()
-                        .analysisResultId(savedResult.getId())
-                        .zoneScore(zoneScoreValue)
-                        .zoneValid(zoneValid)
-                        .scoreVersion(SCORE_VERSION)
-                        .build();
-
-                // ★ 치아 단위 결과 저장.
-                //   v1 은 이 저장이 아예 빠져 있어 areaRatio/toothScore 가 DB 에 남지 않았다.
-                //   DAMAGE_K 를 실데이터로 튜닝하거나 과거 점수를 소급 재계산하려면
-                //   이 테이블이 원본이 되어야 한다.
-                //   🆕 getTeeth() 는 원본 폴리곤 목록(ToothAreaResult, 위험도 정보 없음)이라
-                //   타입이 안 맞았다. 위험도가 실려있는 toothStatuses 를 넘겨야 한다.
-                saveToothStatuses(savedResult, analyzeResponse.getToothStatuses());
-
-                saveDetectedIssues(savedResult, analyzeResponse.getIssues());
-
-                if (zoneScoreValue != null) {
-                    // 이 이미지가 무엇을 측정했는지는 광원이 결정한다(UV=치태, 백색광=치석).
-                    // 같은 구역·같은 광원 이미지가 여러 장이면 더 나쁜 점수를 남긴다.
-                    LesionType measured = image.getLightType() == LightType.UV_LIGHT
-                            ? LesionType.PLAQUE
-                            : LesionType.CALCULUS;
-
-                    zoneScoresByLesion
-                            .computeIfAbsent(image.getViewType(),
-                                    k -> new EnumMap<>(LesionType.class))
-                            .merge(measured, zoneScoreValue, Math::min);
-                }
-
-                log.info("[AI_SAVE] imageId={} zone={} zoneScore={} teeth={} issues={}",
-                        image.getId(), image.getViewType(), zoneScoreValue,
-                        analyzeResponse.getTeeth().size(), analyzeResponse.getIssues().size());
-
-                totalResponses.add(analyzeResponse);
-
-            } catch (Exception e) {
-                // 이미지 1장의 실패가 세션 전체를 죽이지 않도록 격리한다.
-                // 9장 중 1장이 흐릿해서 전부 날아가면 사용자는 처음부터 다시 찍어야 한다.
-                failedCount++;
-                log.error("이미지 ID {} (zone={}) 분석 실패 — 건너뜀", image.getId(), image.getViewType(), e);
-
-                analysisResultRepository.save(
-                        AnalysisResult.builder()
-                                .scanImage(image)
-                                .analysisStatus(AnalysisStatus.FAILED)
-                                .viewType(image.getViewType())
-                                .build()
-                );
             }
+        } finally {
+            // 백색광 task 는 같은 zone UV 의 plaque-fluorescence 가 끝날 때까지 남아 있어야
+            // 하므로 정리는 반드시 루프가 끝난 뒤에 한다.
+            createdTaskIds.forEach(aiAnalysisClient::cleanupTask);
         }
 
         // 모든 이미지가 실패했다면 세션 자체를 실패로 본다.
@@ -383,10 +436,8 @@ public class AiAnalysisService {
                             .templateRegionId(tooth.getTemplateRegionId())
                             .lesionType(tooth.getLesionType())
                             .areaRatio(tooth.getAreaRatio())
-                            // 🆕 FastAPI 가 아직 안 주는 값이라 Spring 이 areaRatio 로
-                            //    직접 계산한다. FastAPI 가 나중에 이 값을 계산해 내려주게
-                            //    되면 tooth.getToothScore() 로 되돌리면 된다.
-                            .toothScore(ScoreCalculator.toothScore(tooth.getAreaRatio()))
+                            // 백색광은 FastAPI 가 준 toothScore, UV 형광 치태는 Spring 산식.
+                            .toothScore(AiAnalysisConverter.toothScoreOf(tooth))
                             .riskLevel(tooth.getRiskLevel())
                             .build()
             );
@@ -431,10 +482,17 @@ public class AiAnalysisService {
      * <p>치아 polygon 정규화는 제거됐다. 프론트가 치아별 비율 색상 방식으로 바뀌면서
      * ToothStatusResult 에 polygon 이 없어졌기 때문.
      */
-    private void normalizeIssuePolygons(AiAnalyzeResponse response, int width, int height) {
-        if (width <= 0 || height <= 0) {
+    private void normalizeIssuePolygons(AiAnalyzeResponse response, int imageWidth, int imageHeight) {
+        if (imageWidth <= 0 || imageHeight <= 0) {
             throw new AiAnalysisHandler(ErrorCode.SCAN_IMAGE_FILE_NOT_READABLE);
         }
+
+        // FastAPI 는 긴 변이 FASTAPI_PREPROCESS_MAX_SIDE 를 넘으면 축소한 이미지에서 polygon 을 낸다.
+        // 분모도 같은 방식(긴 변 기준 배율, int 절삭)으로 맞춘다. 긴 변이 이하면 배율 1.
+        // 치석 polygon 과 UV 치태 영역(plaqueRegions → issues) 모두 이 한 배율을 쓴다.
+        int[] size = fastApiCoordinateSize(imageWidth, imageHeight);
+        int width = size[0];
+        int height = size[1];
 
         if (response.getIssues() == null) {
             return;
@@ -454,6 +512,35 @@ public class AiAnalysisService {
 
             issue.updatePolygon(normalized);
         }
+    }
+
+    /** FastAPI 가 polygon 을 계산한 좌표계 크기 (main_v12._resize_long_side_np 와 동일 규칙). */
+    static int[] fastApiCoordinateSize(int width, int height) {
+        int longSide = Math.max(width, height);
+        if (FASTAPI_PREPROCESS_MAX_SIDE <= 0 || longSide <= FASTAPI_PREPROCESS_MAX_SIDE) {
+            return new int[]{width, height};
+        }
+        double scale = (double) FASTAPI_PREPROCESS_MAX_SIDE / longSide;
+        return new int[]{(int) (width * scale), (int) (height * scale)};
+    }
+
+    // 파일 업로드 경로는 ImageIO 로 읽은 실제 해상도(= FastAPI 로 보내는 저장 파일 크기)가 저장돼 있고,
+    // URL 만 받아 만든 행(ScanImageService.createImage)만 폴백을 탄다.
+    private static int imageWidthOf(ScanImage image) {
+        return image.getWidth() != null ? image.getWidth() : ScanImage.DEFAULT_WIDTH;
+    }
+
+    private static int imageHeightOf(ScanImage image) {
+        return image.getHeight() != null ? image.getHeight() : ScanImage.DEFAULT_HEIGHT;
+    }
+
+    private String getMissingTeethCsv(Long userId) {
+        List<Integer> missingTeeth = userMissingToothRepository.findAllByUserId(userId).stream()
+                .map(UserMissingTooth::getToothNumber)
+                .toList();
+        return missingTeeth.isEmpty()
+                ? null
+                : missingTeeth.stream().map(String::valueOf).collect(Collectors.joining(","));
     }
 
     // ==================================================================

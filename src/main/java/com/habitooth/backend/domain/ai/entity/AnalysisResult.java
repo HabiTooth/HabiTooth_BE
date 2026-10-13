@@ -66,6 +66,14 @@ public class AnalysisResult extends BaseEntity {
     /** 🆕 치아 전체 면적 대비 치태 비율(%). FastAPI report.summary.totalPlaqueRatio */
     private Double totalPlaqueRatio;
 
+    /**
+     * UV 이미지의 백색광 치석 2차 검증(§5.3) 진단 JSON — applied / sourceTaskId / matchedTeeth /
+     * unmatchedTeeth / reason / calculusPixels / teeth[{areaId, toothNumber, calculusExcludedPixels}].
+     * applied=false 이면 reason 으로 원인을 추적한다. 백색광 행은 null.
+     */
+    @Column(columnDefinition = "TEXT")
+    private String calculusCrossCheckJson;
+
     @Column(columnDefinition = "TEXT")
     private String recommendation;
 

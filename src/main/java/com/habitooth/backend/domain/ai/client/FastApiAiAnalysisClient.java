@@ -1,18 +1,22 @@
 package com.habitooth.backend.domain.ai.client;
 
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiBaseResponse;
+import com.habitooth.backend.domain.ai.dto.fastapi.FastApiCalculusCrossCheck;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiDetectedIssue;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiFluorescenceToothStatus;
+import com.habitooth.backend.domain.ai.dto.fastapi.FastApiPlaqueFluorescenceResponse;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiPlaqueRegion;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiPoint;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiQualityCheckResponse;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiQualityDetail;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiReportResponse;
+import com.habitooth.backend.domain.ai.dto.fastapi.FastApiResultData;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiTaskInitResponse;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiTaskResult;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiTaskResultResponse;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiToothArea;
 import com.habitooth.backend.domain.ai.dto.response.AiAnalyzeResponse;
+import com.habitooth.backend.domain.ai.dto.response.CalculusCrossCheckResult;
 import com.habitooth.backend.domain.ai.dto.response.CaptureQualityResponse;
 import com.habitooth.backend.domain.ai.dto.response.DetectedIssueResult;
 import com.habitooth.backend.domain.ai.dto.response.PolygonPoint;
@@ -49,38 +53,54 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
     }
 
     @Override
-    public AiAnalyzeResponse analyze(
+    public String initTask(String missingTeethCsv) {
+        LinkedMultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        if (missingTeethCsv != null && !missingTeethCsv.isBlank()) {
+            body.add("missing_teeth", missingTeethCsv);
+        }
+
+        FastApiTaskInitResponse response = callFastApi(
+                () -> aiWebClient.post()
+                        .uri("/api/ai/task/init")
+                        .contentType(MediaType.MULTIPART_FORM_DATA)
+                        .body(BodyInserters.fromMultipartData(body))
+                        .retrieve()
+                        .bodyToMono(FastApiTaskInitResponse.class)
+                        .block(),
+                ErrorCode.AI_TASK_INIT_FAILED
+        );
+
+        if (response.getTaskId() == null || response.getTaskId().isBlank()) {
+            throw new AiAnalysisHandler(ErrorCode.AI_TASK_INIT_FAILED);
+        }
+
+        return response.getTaskId();
+    }
+
+    @Override
+    public AiAnalyzeResponse analyzeWhite(
+            String taskId,
             Long scanImageId,
             Resource imageResource,
             String filename,
             ViewType viewType,
-            LightType lightType
+            Long sessionId
     ) {
-        String taskId = initializeTask();
-
         // 1. 이미지 전처리
         preprocess(taskId, imageResource, filename, viewType);
 
-        // 2. 치아 영역 및 FDI 번호 검출
+        // 2. 치아 영역 및 FDI 번호 검출 (결손치는 task/init 에서 등록됨)
         predictToothArea(taskId);
 
-        // 3. 병변 분석 — 광원에 따라 태우는 파이프라인이 다르다.
-        //    백색광: 치석 검출 모델(/predict/calculus)
-        //    UV    : 적색 형광 픽셀 기반 치태 분석(/predict/plaque-fluorescence)
-        //    UV 이미지에 치석 모델을 태우거나 백색광 이미지에 형광 분석을 태우면
-        //    둘 다 의미 없는 값이 나오므로 반드시 한쪽만 실행한다.
-        //    confidence threshold 적용과 치아별 areaRatio 계산은 FastAPI가 담당한다.
-        //    (lightType 이 없는 요청은 기존 동작대로 백색광으로 본다)
-        if (lightType == LightType.UV_LIGHT) {
-            predictPlaqueFluorescence(taskId);
-        } else {
-            predictCalculus(taskId, LightType.WHITE_LIGHT);
-        }
+        // 3. 치석 분석 — confidence threshold 적용과 치아별 areaRatio/toothScore/zoneScore
+        //    계산은 FastAPI 가 단독으로 담당한다. Spring 은 다시 거르거나 재계산하지 않는다.
+        predictCalculus(taskId);
 
         // 4. 점수 리포트 생성
-        FastApiReportResponse reportResponse = generateReport(taskId);
+        FastApiReportResponse reportResponse = generateReport(taskId, sessionId);
 
-        // 5. polygon 등 시각화용 상세 결과 조회
+        // 5. polygon 등 시각화용 상세 결과 조회 (v12 는 기본 응답에서 polygon 을 뺀다).
+        //    cleanup 은 하지 않는다 — 같은 zone 의 UV 분석이 이 task 의 치석 결과를 읽어야 한다.
         FastApiTaskResultResponse taskResultResponse = getTaskResult(taskId);
 
         // 6. Spring 내부 응답 DTO로 변환
@@ -88,10 +108,71 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
                 scanImageId,
                 taskId,
                 viewType,
-                lightType,
+                LightType.WHITE_LIGHT,
                 taskResultResponse,
-                reportResponse
+                reportResponse,
+                null
         );
+    }
+
+    @Override
+    public AiAnalyzeResponse analyzeUv(
+            String taskId,
+            Long scanImageId,
+            Resource imageResource,
+            String filename,
+            ViewType viewType,
+            Long sessionId,
+            String calculusTaskId
+    ) {
+        preprocess(taskId, imageResource, filename, viewType);
+        predictToothArea(taskId);
+
+        // 3-B. UV 형광 치태 분석. report 가 UV 이미지 캐시를 비우므로 반드시 report 보다 먼저.
+        //      calculusTaskId 를 주면 FastAPI 가 메모리의 백색광 치석 결과로 겹친 영역을 뺀다(§5.3).
+        FastApiPlaqueFluorescenceResponse fluorescenceResponse =
+                predictPlaqueFluorescence(taskId, calculusTaskId);
+
+        FastApiReportResponse reportResponse = generateReport(taskId, sessionId);
+        FastApiTaskResultResponse taskResultResponse = getTaskResult(taskId);
+
+        return convertToAnalyzeResponse(
+                scanImageId,
+                taskId,
+                viewType,
+                LightType.UV_LIGHT,
+                taskResultResponse,
+                reportResponse,
+                convertCrossCheck(fluorescenceResponse)
+        );
+    }
+
+    @Override
+    public void cleanupTask(String taskId) {
+        if (taskId == null) {
+            return;
+        }
+
+        try {
+            FastApiTaskResultResponse response = callFastApi(
+                    () -> aiWebClient.get()
+                            .uri(uriBuilder -> uriBuilder
+                                    .path("/api/ai/task/{taskId}/result")
+                                    .queryParam("cleanup", true)
+                                    .build(taskId))
+                            .retrieve()
+                            .bodyToMono(FastApiTaskResultResponse.class)
+                            .block(),
+                    ErrorCode.AI_RESULT_FETCH_FAILED
+            );
+
+            if (!Boolean.TRUE.equals(response.getIsSuccess())) {
+                // report 전에 실패한 task 는 COMPLETED 가 아니라 FastAPI 가 지우지 않는다. 오류로 보지 않는다.
+                log.info("[AI_CLEANUP] task 정리 생략. taskId={}, message={}", taskId, response.getMessage());
+            }
+        } catch (Exception e) {
+            log.warn("[AI_CLEANUP] task 정리 호출 실패(무시). taskId={}", taskId, e);
+        }
     }
 
     @Override
@@ -174,23 +255,6 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
         return builder.build();
     }
 
-    private String initializeTask() {
-        FastApiTaskInitResponse response = callFastApi(
-                () -> aiWebClient.post()
-                        .uri("/api/ai/task/init")
-                        .retrieve()
-                        .bodyToMono(FastApiTaskInitResponse.class)
-                        .block(),
-                ErrorCode.AI_TASK_INIT_FAILED
-        );
-
-        if (response.getTaskId() == null || response.getTaskId().isBlank()) {
-            throw new AiAnalysisHandler(ErrorCode.AI_TASK_INIT_FAILED);
-        }
-
-        return response.getTaskId();
-    }
-
     private void preprocess(
             String taskId,
             Resource imageResource,
@@ -239,10 +303,10 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
         validateSuccess(response, ErrorCode.AI_TOOTH_AREA_FAILED);
     }
 
-    private void predictCalculus(String taskId, LightType lightType) {
+    private void predictCalculus(String taskId) {
         LinkedMultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         body.add("task_id", taskId);
-        body.add("mode", lightType.name());
+        body.add("mode", "CALCULUS");
 
         FastApiBaseResponse response = callFastApi(
                 () -> aiWebClient.post()
@@ -264,27 +328,44 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
      *
      * <p>⚠️ /predict/tooth-area 가 먼저 실행돼 치아 폴리곤이 있어야 한다.
      */
-    private void predictPlaqueFluorescence(String taskId) {
+    private FastApiPlaqueFluorescenceResponse predictPlaqueFluorescence(String taskId, String calculusTaskId) {
         LinkedMultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         body.add("task_id", taskId);
+        if (calculusTaskId != null) {
+            body.add("calculus_task_id", calculusTaskId);
+        }
 
-        FastApiBaseResponse response = callFastApi(
+        FastApiPlaqueFluorescenceResponse response = callFastApi(
                 () -> aiWebClient.post()
                         .uri("/api/ai/predict/plaque-fluorescence")
                         .contentType(MediaType.MULTIPART_FORM_DATA)
                         .body(BodyInserters.fromMultipartData(body))
                         .retrieve()
-                        .bodyToMono(FastApiBaseResponse.class)
+                        .bodyToMono(FastApiPlaqueFluorescenceResponse.class)
                         .block(),
                 ErrorCode.AI_PLAQUE_FAILED
         );
 
-        validateSuccess(response, ErrorCode.AI_PLAQUE_FAILED);
+        if (!Boolean.TRUE.equals(response.getIsSuccess())) {
+            log.warn("UV 형광 치태 분석 실패. taskId={}, message={}", taskId, response.getMessage());
+            throw new AiAnalysisHandler(ErrorCode.AI_PLAQUE_FAILED);
+        }
+
+        FastApiCalculusCrossCheck crossCheck = response.getCalculusCrossCheck();
+        if (crossCheck != null && !Boolean.TRUE.equals(crossCheck.getApplied())) {
+            log.warn("[AI_UV] 치석 2차 검증 미적용. taskId={}, calculusTaskId={}, reason={}",
+                    taskId, calculusTaskId, crossCheck.getReason());
+        }
+
+        return response;
     }
 
-    private FastApiReportResponse generateReport(String taskId) {
+    private FastApiReportResponse generateReport(String taskId, Long sessionId) {
         LinkedMultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         body.add("task_id", taskId);
+        if (sessionId != null) {
+            body.add("session_id", String.valueOf(sessionId));
+        }
 
         FastApiReportResponse response = callFastApi(
                 () -> aiWebClient.post()
@@ -297,12 +378,20 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
                 ErrorCode.AI_REPORT_FAILED
         );
         
+        // report 만 isSuccess 가 아니라 success + code(AI200/AI400/AI404) 로 응답한다.
         if (!Boolean.TRUE.equals(response.getSuccess())) {
+            log.warn("AI 리포트 생성 실패. taskId={}, code={}, message={}",
+                    taskId, response.getCode(), response.getMessage());
             throw new AiAnalysisHandler(ErrorCode.AI_REPORT_FAILED);
         }
 
         if (response.getResult() == null) {
             throw new AiAnalysisHandler(ErrorCode.AI_REPORT_RESULT_EMPTY);
+        }
+
+        if (response.getResult().getDemoOutputDir() != null) {
+            log.info("[AI_DEMO] taskId={} sessionId={} demoOutputDir={}",
+                    taskId, sessionId, response.getResult().getDemoOutputDir());
         }
 
         return response;
@@ -313,6 +402,7 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
                 () -> aiWebClient.get()
                         .uri(uriBuilder -> uriBuilder
                                 .path("/api/ai/task/{taskId}/result")
+                                .queryParam("include_geometry", true)
                                 .build(taskId))
                         .retrieve()
                         .bodyToMono(FastApiTaskResultResponse.class)
@@ -337,10 +427,11 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
             ViewType requestViewType,
             LightType lightType,
             FastApiTaskResultResponse taskResultResponse,
-            FastApiReportResponse reportResponse
+            FastApiReportResponse reportResponse,
+            CalculusCrossCheckResult calculusCrossCheck
     ) {
         FastApiTaskResult taskResult = taskResultResponse.getResult();
-        var reportResult = reportResponse.getResult();
+        FastApiResultData reportResult = reportResponse.getResult();
 
         if (taskResult.getToothArea() == null || taskResult.getToothArea().isEmpty()) {
             throw new AiAnalysisHandler(ErrorCode.AI_TOOTH_AREA_EMPTY);
@@ -383,6 +474,7 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
                                             convertTemplateRegionId(status.getToothNumber()))
                                     .lesionType(convertLesionType(status.getLesionType()))
                                     .areaRatio(status.getAreaRatio())
+                                    .toothScore(status.getToothScore())
                                     .riskLevel(convertRiskLevel(status.getRiskLevel()))
                                     .build())
                             .toList();
@@ -407,6 +499,14 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
             }
         }
 
+        // 책임 경계: 백색광 구역 점수는 FastAPI(report.zoneScore) 가 계산한 값이 정본이다.
+        // UV 는 FastAPI 가 구역 점수를 주지 않으므로(null) 여기서는 비워 두고,
+        // 형광 치태 비율 기반 점수 계산과 치석·치태 합성(combineZoneScore)은 Spring 이 한다.
+        Integer detectedToothCount = !fluorescenceMode && reportResult.getDetectedToothCount() != null
+                ? reportResult.getDetectedToothCount()
+                // 채점 기준 치아 수 = FDI 확정 toothStatuses 개수 (없으면 폴리곤 세그멘테이션 개수로 폴백)
+                : (toothStatuses.isEmpty() ? teeth.size() : toothStatuses.size());
+
         return AiAnalyzeResponse.builder()
                 .scanImageId(scanImageId)
                 .taskId(taskId)
@@ -414,10 +514,11 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
                 .status("COMPLETED")
                 .teeth(teeth)
                 .issues(issues)
-                .totalScore(reportResult.getTotalScore())
-                // 채점 기준 치아 수 = FDI 확정 toothStatuses 개수.
-                // (없으면 폴리곤 세그멘테이션 개수로 폴백)
-                .detectedToothCount(toothStatuses.isEmpty() ? teeth.size() : toothStatuses.size())
+                .zoneScore(fluorescenceMode ? null : reportResult.getZoneScore())
+                .zoneValid(fluorescenceMode ? null : Boolean.TRUE.equals(reportResult.getZoneValid()))
+                .scoreVersion(fluorescenceMode ? null : reportResult.getScoreVersion())
+                .detectedToothCount(detectedToothCount)
+                .calculusCrossCheck(calculusCrossCheck)
 
                 // 치아 단위 원시 상태
                 .toothStatuses(toothStatuses)
@@ -425,6 +526,40 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
                 // 병변 타입별 요약 비율
                 .totalCalculusRatio(totalCalculusRatio)
                 .totalPlaqueRatio(totalPlaqueRatio)
+                .build();
+    }
+
+    /**
+     * plaque-fluorescence 응답 → 치석 2차 검증 진단 정보.
+     * 치아별 calculusExcludedPixels 도 함께 담아 analysis_result.calculus_cross_check_json 에 저장한다.
+     */
+    private CalculusCrossCheckResult convertCrossCheck(FastApiPlaqueFluorescenceResponse response) {
+        FastApiCalculusCrossCheck crossCheck = response.getCalculusCrossCheck();
+        List<FastApiFluorescenceToothStatus> statuses =
+                response.getToothStatuses() == null ? List.of() : response.getToothStatuses();
+
+        if (crossCheck == null && statuses.isEmpty()) {
+            return null;
+        }
+
+        List<CalculusCrossCheckResult.ToothExclusion> teeth = statuses.stream()
+                .map(status -> CalculusCrossCheckResult.ToothExclusion.builder()
+                        .areaId(status.getAreaId())
+                        .toothNumber(status.getToothNumber())
+                        .calculusExcludedPixels(status.getCalculusExcludedPixels())
+                        .build())
+                .toList();
+
+        return CalculusCrossCheckResult.builder()
+                .applied(crossCheck != null && Boolean.TRUE.equals(crossCheck.getApplied()))
+                .sourceTaskId(crossCheck == null ? null : crossCheck.getSourceTaskId())
+                .matchedTeeth(crossCheck == null || crossCheck.getMatchedTeeth() == null
+                        ? List.of() : crossCheck.getMatchedTeeth())
+                .unmatchedTeeth(crossCheck == null || crossCheck.getUnmatchedTeeth() == null
+                        ? List.of() : crossCheck.getUnmatchedTeeth())
+                .reason(crossCheck == null ? "calculusCrossCheck 응답 없음" : crossCheck.getReason())
+                .calculusPixels(crossCheck == null ? null : crossCheck.getCalculusPixels())
+                .teeth(teeth)
                 .build();
     }
 

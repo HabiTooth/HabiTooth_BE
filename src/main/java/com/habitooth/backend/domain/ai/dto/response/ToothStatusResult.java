@@ -1,5 +1,6 @@
 package com.habitooth.backend.domain.ai.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Getter;
@@ -24,8 +25,12 @@ public class ToothStatusResult {
     @Schema(description = "치아 면적 대비 병변 면적 비율(%)", example = "19.3")
     private Double areaRatio;
 
-    // @Schema(description = "치아 점수 (100 - 3.0 × areaRatio)", example = "42.1")
-    // private Double toothScore;
+    /**
+     * FastAPI 가 계산한 치아 점수. DB(analysis_tooth_area.tooth_score) 저장용이며
+     * 프론트 응답 형태는 바꾸지 않기 위해 JSON 에서는 제외한다.
+     */
+    @JsonIgnore
+    private Double toothScore;
 
     @Schema(description = "위험 단계", example = "HIGH")
     private RiskLevel riskLevel;
