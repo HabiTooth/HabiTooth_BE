@@ -29,6 +29,6 @@ public class ReportDetectedIssueResponse {
     @Schema(description = "위험도", example = "HIGH")
     private RiskLevel riskLevel;
 
-    @Schema(description = "탐지 영역 polygon 좌표")
+    @Schema(description = "탐지 영역 polygon. 해당 치아 bbox 기준 0~1 좌표(좌우 반전 미적용). 치아 미매핑 병변은 빈 배열")
     private List<ReportPolygonPoint> polygon;
 }
