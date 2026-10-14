@@ -1,7 +1,5 @@
 # 운영(prod) 프로파일
 # 비밀값과 환경별 주소는 전부 환경변수로 주입한다. (EC2: /etc/habitooth/backend.env)
-# 변수 목록과 예시는 deploy/backend.env.example 참고
-
 server:
   compression:
     enabled: true
@@ -61,8 +59,8 @@ oauth:
 ai:
   server:
     base-url: ${AI_SERVER_BASE_URL}
-    connect-timeout-ms: 3000
-    read-timeout-ms: 30000
+    connect-timeout-ms: 30000
+    read-timeout-ms: 120000
 
 # 이미지 업로드 경로 (절대경로 권장)
 file:
@@ -72,7 +70,7 @@ file:
 llm:
   server:
     base-url: ${LLM_SERVER_BASE_URL}
-    connect-timeout-ms: 3000
+    connect-timeout-ms: 30000
     read-timeout-ms: 600000            # 10분 — 4비트 + 재시도 감안
 
 # 로깅 (stdout → systemd journal, journalctl -u habitooth-backend 로 확인)
