@@ -1,0 +1,20 @@
+# EC2: /etc/systemd/system/habitooth-backend.service
+#   sudo cp habitooth-backend.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable habitooth-backend
+
+[Unit]
+Description=Habitooth Backend (Spring Boot)
+After=network.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/opt/habitooth
+EnvironmentFile=/etc/habitooth/backend.env
+Environment=SPRING_PROFILES_ACTIVE=prod
+ExecStart=/usr/bin/java -Xms256m -Xmx512m -jar /opt/habitooth/backend.jar
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

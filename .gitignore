@@ -39,6 +39,7 @@ out/
 ### application.yml ###
 /src/main/resources/application-*.yml
 !/src/main/resources/application-example.yml
+!/src/main/resources/application-prod.yml
 
 ### uploaded files ###
 /uploads/
