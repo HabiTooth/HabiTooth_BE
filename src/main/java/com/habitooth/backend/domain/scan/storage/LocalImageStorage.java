@@ -3,7 +3,6 @@ package com.habitooth.backend.domain.scan.storage;
 import com.habitooth.backend.global.error.ErrorCode;
 import com.habitooth.backend.global.error.handler.AiAnalysisHandler;
 import com.habitooth.backend.global.error.handler.ScanHandler;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
@@ -19,13 +18,26 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.UUID;
 
+/**
+ * 로컬 디스크에 이미지를 저장한다.
+ * <p>
+ * 저장과 조회는 모두 {@link #rootDir} 하나를 기준으로 경로를 만든다.
+ * DB 에는 환경과 무관한 상대 URL({@code /uploads/<directory>/<file>})만 기록하므로,
+ * {@code file.upload-dir} 설정이 바뀌어도 기존 레코드가 그대로 유효하다.
+ */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class LocalImageStorage implements ImageStorage {
 
-    @Value("${file.upload-dir}")
-    private String uploadDir;
+    private static final String URL_PREFIX = "/uploads/";
+
+    /** 업로드 루트 절대경로. 상대경로 설정(dev 의 {@code uploads})은 작업 디렉터리 기준으로 풀린다. */
+    private final Path rootDir;
+
+    public LocalImageStorage(@Value("${file.upload-dir}") String uploadDir) {
+        this.rootDir = Paths.get(uploadDir).toAbsolutePath().normalize();
+        log.info("이미지 업로드 루트 디렉터리: {}", rootDir);
+    }
 
 
     @Override
@@ -33,10 +45,7 @@ public class LocalImageStorage implements ImageStorage {
         validateFile(file);
 
         try {
-            Path uploadPath = Path.of(System.getProperty("user.dir"), uploadDir, directory)
-                    .toAbsolutePath()
-                    .normalize();
-
+            Path uploadPath = rootDir.resolve(directory).normalize();
             Files.createDirectories(uploadPath);
 
             String originalFilename = file.getOriginalFilename();
@@ -45,18 +54,16 @@ public class LocalImageStorage implements ImageStorage {
             // (같은 구역·광원을 재업로드해도 파일이 덮어써지지 않는다)
             String storedFilename = sanitizePrefix(filenamePrefix) + UUID.randomUUID() + extension;
 
-            Path targetPath = uploadPath.resolve(storedFilename)
-                    .toAbsolutePath()
-                    .normalize();
+            Path targetPath = uploadPath.resolve(storedFilename).normalize();
 
             try (InputStream inputStream = file.getInputStream()) {
                 Files.copy(inputStream, targetPath);
             }
 
-            return "/" + uploadDir + "/" + directory + "/" + storedFilename;
+            return URL_PREFIX + directory + "/" + storedFilename;
 
         } catch (IOException e) {
-            log.error("이미지 저장 실패", e);
+            log.error("이미지 저장 실패 (rootDir={})", rootDir, e);
             throw new ScanHandler(ErrorCode.IMAGE_UPLOAD_FAILED);
         }
     }
@@ -64,56 +71,52 @@ public class LocalImageStorage implements ImageStorage {
 
     @Override
     public Resource loadAsResource(String imageUrl) {
-        try {
-            String relativePath = normalizeImageUrl(imageUrl);
-            Path filePath = Paths.get(uploadDir).resolve(relativePath).normalize();
+        Path filePath = resolveFilePath(imageUrl);
 
+        try {
             Resource resource = new UrlResource(filePath.toUri());
 
             if (!resource.exists()) {
+                log.error("촬영 이미지 파일 없음: imageUrl={}, path={}", imageUrl, filePath);
                 throw new AiAnalysisHandler(ErrorCode.SCAN_IMAGE_FILE_NOT_FOUND);
             }
 
-            if(!resource.isReadable()){
+            if (!resource.isReadable()) {
+                log.error("촬영 이미지 파일 읽기 불가: imageUrl={}, path={}", imageUrl, filePath);
                 throw new AiAnalysisHandler(ErrorCode.SCAN_IMAGE_FILE_NOT_READABLE);
             }
 
             return resource;
 
-        } catch (AiAnalysisHandler e) {
-            throw e;
-        }catch (MalformedURLException e) {
-            log.error("이미지 로드 실패", e);
+        } catch (MalformedURLException e) {
+            log.error("이미지 로드 실패: imageUrl={}, path={}", imageUrl, filePath, e);
             throw new AiAnalysisHandler(ErrorCode.SCAN_IMAGE_URL_INVALID);
         }
     }
 
     @Override
     public String getFilename(String imageUrl) {
-        String relativePath = normalizeImageUrl(imageUrl);
-        return Paths.get(relativePath).getFileName().toString();
+        return resolveFilePath(imageUrl).getFileName().toString();
     }
 
-    private String normalizeImageUrl(String imageUrl) {
+    /**
+     * DB 에 저장된 URL 을 실제 파일의 절대경로로 바꾼다.
+     * 결과가 {@link #rootDir} 바깥을 가리키면 경로 조작으로 보고 거부한다.
+     */
+    private Path resolveFilePath(String imageUrl) {
         if (imageUrl == null || imageUrl.isBlank()) {
             throw new AiAnalysisHandler(ErrorCode.SCAN_IMAGE_URL_EMPTY);
         }
 
-        String normalizedUrl = imageUrl.trim();
+        String relativePath = imageUrl.trim().replaceFirst("^/?uploads/", "");
+        Path filePath = rootDir.resolve(relativePath).normalize();
 
-        if (imageUrl.startsWith("/uploads/")) {
-            return normalizedUrl.replaceFirst("/uploads/", "");
+        if (!filePath.startsWith(rootDir)) {
+            log.error("업로드 루트 바깥 경로 접근 시도: imageUrl={}, path={}", imageUrl, filePath);
+            throw new AiAnalysisHandler(ErrorCode.SCAN_IMAGE_URL_INVALID);
         }
 
-        if (imageUrl.startsWith("uploads/")) {
-            return normalizedUrl.replaceFirst("uploads/", "");
-        }
-
-        if (imageUrl.startsWith("/")) {
-            return normalizedUrl.substring(1);
-        }
-
-        return normalizedUrl;
+        return filePath;
     }
 
 
