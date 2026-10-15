@@ -161,7 +161,7 @@ public class AiAnalysisService {
     /**
      * 세션 단위 AI 분석.
      * @param target 필터링할 병변 타입 (null 이면 전체)
-     * @return 이미지별 결과 + zone 가중 평균 세션 점수를 함께 담은 결과
+     * @return 이미지별 결과 + zone 단순 평균 세션 점수를 함께 담은 결과
      */
     @Transactional
     public SessionAnalysisResult analyzeSession(Long userId, Long sessionId, LesionType target) {

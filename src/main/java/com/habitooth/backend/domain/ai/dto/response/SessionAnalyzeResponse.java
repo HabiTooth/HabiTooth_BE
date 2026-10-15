@@ -16,7 +16,7 @@ public class SessionAnalyzeResponse {
     private Long sessionId;
 
     @Schema(
-            description = "세션 종합 점수 (촬영한 구역의 zoneScore 를 구역 가중 평균). "
+            description = "세션 종합 점수 (촬영한 구역의 zoneScore 를 단순 평균). "
                     + "유효 구역이 하나도 없으면 null. "
                     + "⚠️ '이번에 찍은 구역'만의 점수이므로 validZoneCount 와 함께 표시할 것",
             example = "78.5",

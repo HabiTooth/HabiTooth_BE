@@ -77,13 +77,8 @@ public class ReportService {
             }
         }
 
-        // 종합 점수 = 구역별 zoneScore 평균(무효 구역 제외). 없으면 0.
-        //   결과 행은 이미지 1장(구역 1개 × 광원 1개) 단위라, 치석/치태 점수를 구역 단위로
-        //   합친 뒤에 평균 내야 한 구역이 두 번 세어지지 않는다.
-        int totalScore = (int) Math.round(ScoreCalculator.combineZoneScores(results).values().stream()
-                .mapToDouble(Double::doubleValue)
-                .average()
-                .orElse(0.0));
+        // 종합 점수 = 구역 단순 평균 (POST /analyze 의 sessionScore 와 동일 산식). 유효 구역 없으면 0.
+        int totalScore = ScoreCalculator.sessionScoreOrZero(results);
 
         return SessionReportResponse.builder()
                 .sessionId(sessionId)

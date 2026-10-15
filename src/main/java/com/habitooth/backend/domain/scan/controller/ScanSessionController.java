@@ -121,13 +121,14 @@ public class ScanSessionController {
         return ApiResponse.success(SessionAnalyzeResponse.from(sessionId, sessionResult));
     }
 
-    @Operation(summary = "세션 리포트 조회")
+    @Operation(summary = "세션 리포트 조회", description = "본인 세션만 조회할 수 있습니다. 다른 사용자의 세션이면 404를 반환합니다.")
     @GetMapping("/{sessionId}/report")
     public ApiResponse<MeshCoordinateResponse> getReport(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long sessionId
     ) {
         MeshCoordinateResponse response =
-                scanSessionService.getSessionReport(sessionId);
+                scanSessionService.getSessionReport(userDetails.getUserId(), sessionId);
 
         return ApiResponse.success(response);
     }
