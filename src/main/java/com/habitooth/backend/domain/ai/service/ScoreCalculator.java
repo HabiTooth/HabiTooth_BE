@@ -9,7 +9,6 @@ import com.habitooth.backend.domain.scan.entity.ScanImage;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
-import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,47 +28,20 @@ public final class ScoreCalculator {
      * 점수 산식 버전. DAMAGE_K 등을 바꿔 과거 점수와 구분해야 할 때 올린다.
      *
      * <p>v2.2: 한 구역을 백색광(치석)·UV(치태)로 나눠 찍는 촬영이 실제로 동작하기 시작하면서
-     * 구역 점수 합성 규칙({@link #combineZoneScore})이 추가됐다. 치아/구역 점수 산식 자체는
-     * v2.1 과 동일하므로 이미지 1장 단위 zoneScore 는 버전 간 그대로 비교해도 된다.
+     * 구역 점수 합성 규칙({@link #combineZoneScore})이 추가됐다.
+     *
+     * <p>v2.3: 구역 점수(치아 평균 0.7 + 최저 0.3 → 치아 단순 평균)와 세션 점수(구역 가중 평균 →
+     * 구역 단순 평균)를 모두 단순 평균으로 바꿨다. FastAPI scoreVersion 2.3 과 같은 산식이며,
+     * 리포트 UI 가 "촬영한 구역 점수의 평균", "치아 점수의 평균"으로 설명하는 것과 맞춘 것이다.
+     * ⚠️ v2.2 이하의 zoneScore/세션 점수와는 산식이 달라 그대로 비교하면 안 된다.
      */
-    public static final String SCORE_VERSION = "v2.2";
+    public static final String SCORE_VERSION = "v2.3";
 
     /** toothScore 감점 계수. 실데이터로 재튜닝 예정인 임시값. */
     private static final double DAMAGE_K = 3.0;
 
     /** 구역 점수를 신뢰하려면 채점 대상 치아가 최소 이 개수는 있어야 한다. */
     private static final int MIN_VALID_TEETH = 3;
-
-    /** 구역 점수 합성 가중: 평균 70% + 최저 30% (한 치아만 나빠도 끌어내리도록). */
-    private static final double ZONE_AVG_WEIGHT = 0.7;
-    private static final double ZONE_MIN_WEIGHT = 0.3;
-
-    /**
-     * 세션 점수용 구역 가중치. 합계 1.00.
-     *
-     * <p>⚠️ 13구역 분할에 맞춰 재산정한 <b>임시값</b>이다. 기존 9구역 가중치의 악궁별 합
-     * (상악 설측 0.29 / 하악 설측 0.36 / 외측 0.35)을 유지하면서, 설측을 5구역으로
-     * 쪼갤 때 전치부에 약간 더, 대구치/소구치는 균등 배분했다.
-     * 점수체계 문서(§6)에 13구역 확정 가중치가 나오면 그 값으로 교체할 것.
-     */
-    public static final Map<ViewType, Double> ZONE_WEIGHTS = Map.ofEntries(
-            // 상악 설측 (합 0.29)
-            Map.entry(ViewType.UPPER_RIGHT_MOLAR, 0.055),
-            Map.entry(ViewType.UPPER_RIGHT_PREMOLAR, 0.055),
-            Map.entry(ViewType.UPPER_FRONT, 0.070),
-            Map.entry(ViewType.UPPER_LEFT_PREMOLAR, 0.055),
-            Map.entry(ViewType.UPPER_LEFT_MOLAR, 0.055),
-            // 하악 설측 (합 0.36) — 치석 호발 부위라 기존에도 가중이 높았다
-            Map.entry(ViewType.LOWER_RIGHT_MOLAR, 0.065),
-            Map.entry(ViewType.LOWER_RIGHT_PREMOLAR, 0.065),
-            Map.entry(ViewType.LOWER_FRONT, 0.100),
-            Map.entry(ViewType.LOWER_LEFT_PREMOLAR, 0.065),
-            Map.entry(ViewType.LOWER_LEFT_MOLAR, 0.065),
-            // 외측 (합 0.35) — 기존값 유지
-            Map.entry(ViewType.OUTER_RIGHT, 0.11),
-            Map.entry(ViewType.OUTER_CENTER, 0.13),
-            Map.entry(ViewType.OUTER_LEFT, 0.11)
-    );
 
     /**
      * 치아 점수 = {@code max(0, 100 - DAMAGE_K × areaRatio)}.
@@ -83,22 +55,24 @@ public final class ScoreCalculator {
     }
 
     /**
-     * 구역 점수 = {@code 0.7 × 평균 toothScore + 0.3 × 최저 toothScore}.
+     * 구역 점수 = 채점 대상 치아 toothScore 의 <b>단순 평균</b>.
      * 채점 대상 치아가 {@value #MIN_VALID_TEETH}개 미만이면 신뢰 불가로 보고 null.
+     *
+     * <p>v2.2 까지는 {@code 0.7 × 평균 + 0.3 × 최저} 였으나, 리포트 UI 가 구역 점수를 "치아 점수의
+     * 평균"으로 설명하기로 하면서 FastAPI(scoreVersion 2.3)와 함께 단순 평균으로 확정했다.
+     * 백색광 구역은 FastAPI 가 계산한 값을 그대로 쓰므로 이 메서드는 UV(형광 치태) 구역에만 쓰인다.
      */
     public static Double zoneScore(List<ToothStatusResult> toothStatuses) {
         if (toothStatuses == null || toothStatuses.size() < MIN_VALID_TEETH) {
             return null;
         }
 
-        double[] scores = toothStatuses.stream()
+        double avg = toothStatuses.stream()
                 .mapToDouble(t -> toothScore(t.getAreaRatio()))
-                .toArray();
+                .average()
+                .orElse(0.0);
 
-        double avg = Arrays.stream(scores).average().orElse(0.0);
-        double min = Arrays.stream(scores).min().orElse(0.0);
-
-        return round1(ZONE_AVG_WEIGHT * avg + ZONE_MIN_WEIGHT * min);
+        return round1(avg);
     }
 
     /**
@@ -200,6 +174,25 @@ public final class ScoreCalculator {
         return combineZoneScores(byZone);
     }
 
+    /**
+     * 저장된 분석 결과들로 세션 점수(구역 단순 평균)를 낸다.
+     *
+     * <p>조회 API(심플 리포트/대시보드/히스토리/세션 리포트)가 {@code POST /analyze} 와 같은 값을
+     * 내도록 종합 점수는 반드시 이 메서드를 거친다. 예전에는 조회 쪽이 구역 단순 평균을 따로 계산해
+     * 같은 세션인데 API 마다 점수가 달랐다.
+     *
+     * @return 유효 구역이 하나도 없으면 null
+     */
+    public static Double sessionScore(List<AnalysisResult> results) {
+        return sessionScore(combineZoneScores(results));
+    }
+
+    /** {@link #sessionScore(List)} 의 정수 노출용. 유효 구역이 없으면 0. */
+    public static int sessionScoreOrZero(List<AnalysisResult> results) {
+        Double score = sessionScore(results);
+        return score == null ? 0 : (int) Math.round(score);
+    }
+
     /** 이미지의 광원 → 그 이미지가 측정한 병변 타입. 광원 정보가 없으면 기존 동작대로 치석. */
     private static LesionType measuredLesionType(AnalysisResult result) {
         ScanImage scanImage = result.getScanImage();
@@ -208,11 +201,14 @@ public final class ScoreCalculator {
     }
 
     /**
-     * 세션 점수 = 촬영한 구역들의 zoneScore 를 <b>구역 가중 평균</b> 한 값.
+     * 세션 점수 = 촬영한 구역들의 zoneScore 를 <b>단순 평균</b> 한 값.
      *
-     * <p>촬영한 구역 집합 안에서만 정규화하므로 정밀(설측 10구역)/간단(외측 3구역) 모두
-     * 0~100 스케일이 된다. 다만 이 값은 "이번에 찍은 구역이 어땠는가"일 뿐 전체 구강
-     * 상태가 아니므로, 프론트에는 반드시 유효 구역 수를 병기해 노출할 것.
+     * <p>v2.2 까지는 구역별 가중치(하악 설측·외측 중앙에 더 무겁게)를 둔 가중 평균이었으나,
+     * 리포트 UI 가 종합 점수를 "촬영한 구역 점수의 평균"으로 설명하기로 하면서 단순 평균으로
+     * 확정했다. 구역 가중치는 13구역 확정값이 나온 적 없는 임시값이기도 했다.
+     *
+     * <p>촬영한 구역만으로 평균하므로 이 값은 "이번에 찍은 구역이 어땠는가"일 뿐 전체 구강
+     * 상태가 아니다. 프론트에는 반드시 유효 구역 수를 병기해 노출할 것.
      *
      * @param zoneScores viewType → zoneScore. null 인 무효 구역은 넣지 말 것.
      * @return 유효 구역이 하나도 없으면 null
@@ -222,21 +218,20 @@ public final class ScoreCalculator {
             return null;
         }
 
-        double weightSum = 0.0;
-        double weighted = 0.0;
-        for (Map.Entry<ViewType, Double> entry : zoneScores.entrySet()) {
-            if (entry.getValue() == null) {
+        double sum = 0.0;
+        int count = 0;
+        for (Double zoneScore : zoneScores.values()) {
+            if (zoneScore == null) {
                 continue;
             }
-            double w = ZONE_WEIGHTS.getOrDefault(entry.getKey(), 0.0);
-            weightSum += w;
-            weighted += w * entry.getValue();
+            sum += zoneScore;
+            count++;
         }
 
-        if (weightSum <= 0.0) {
+        if (count == 0) {
             return null;
         }
-        return round1(weighted / weightSum);
+        return round1(sum / count);
     }
 
     private static double round1(double value) {

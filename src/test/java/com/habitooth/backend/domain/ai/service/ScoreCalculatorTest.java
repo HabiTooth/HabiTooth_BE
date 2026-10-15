@@ -1,6 +1,9 @@
 package com.habitooth.backend.domain.ai.service;
 
 import com.habitooth.backend.domain.ai.dto.response.ToothStatusResult;
+import com.habitooth.backend.domain.ai.entity.AnalysisResult;
+import com.habitooth.backend.domain.common.type.LightType;
+import com.habitooth.backend.domain.scan.entity.ScanImage;
 import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.common.type.ViewType;
 import org.junit.jupiter.api.DisplayName;
@@ -102,17 +105,16 @@ class ScoreCalculatorTest {
         }
 
         @Test
-        @DisplayName("치태만 있는 구역과 치석만 있는 구역이 섞여도 구역 가중 평균이 유지된다")
-        void mixedZonesAreWeightAveraged() {
+        @DisplayName("치태만 있는 구역과 치석만 있는 구역이 섞여도 합성 점수의 단순 평균이다")
+        void mixedZonesAreSimpleAveraged() {
             Map<ViewType, Map<LesionType, Double>> byZone = new LinkedHashMap<>();
-            byZone.put(ViewType.LOWER_FRONT, byLesion(80.0, null));   // 가중치 0.100
-            byZone.put(ViewType.OUTER_CENTER, byLesion(null, 50.0));  // 가중치 0.130 → 70.0
+            byZone.put(ViewType.LOWER_FRONT, byLesion(80.0, null));   // 치석만 → 80.0
+            byZone.put(ViewType.OUTER_CENTER, byLesion(null, 50.0));  // 치태만 → 100 - 0.6×50 = 70.0
 
             Double sessionScore = ScoreCalculator.sessionScore(
                     ScoreCalculator.combineZoneScores(byZone));
 
-            double expected = (0.100 * 80.0 + 0.130 * 70.0) / (0.100 + 0.130);
-            assertThat(sessionScore).isCloseTo(expected, within(0.05));
+            assertThat(sessionScore).isEqualTo(75.0);
         }
 
         private Map<LesionType, Double> byLesion(Double calculus, Double plaque) {
@@ -132,7 +134,8 @@ class ScoreCalculatorTest {
      * combineZoneScore 입력이 달라지지 않는지 확인한다.
      *
      * <p>{@link #fastApiZoneScore} 는 main_v12.py 의 {@code _tooth_score} + {@code _calculate_zone_metrics}
-     * 를 그대로 옮긴 것이다(파이썬 round 는 이진 부동소수의 정확한 값에 HALF_EVEN).
+     * (scoreVersion 2.3: 치아 점수 단순 평균)를 그대로 옮긴 것이다
+     * (파이썬 round 는 이진 부동소수의 정확한 값에 HALF_EVEN).
      */
     @Nested
     @DisplayName("FastAPI zoneScore 를 combineZoneScore 입력으로 쓸 때")
@@ -141,11 +144,13 @@ class ScoreCalculatorTest {
         @Test
         @DisplayName("FDI 중복이 없고 치아 점수가 소수 1자리로 떨어지면 Spring 산식과 정확히 같다 → 합성 결과도 같다")
         void identicalForTypicalInput() {
-            List<ToothStatusResult> teeth = teeth(new int[]{31, 32, 41, 42}, new double[]{0.0, 2.5, 7.0, 12.3});
+            // toothScore = 100, 92.5, 79, 62.5 → 평균 83.5
+            List<ToothStatusResult> teeth = teeth(new int[]{31, 32, 41, 42}, new double[]{0.0, 2.5, 7.0, 12.5});
 
             Double spring = ScoreCalculator.zoneScore(teeth);
             Double fastApi = fastApiZoneScore(teeth);
 
+            assertThat(spring).isEqualTo(83.5);
             assertThat(fastApi).isEqualTo(spring);
             assertThat(ScoreCalculator.combineZoneScore(fastApi, 70.0))
                     .isEqualTo(ScoreCalculator.combineZoneScore(spring, 70.0));
@@ -169,10 +174,10 @@ class ScoreCalculatorTest {
         void fastApiDeduplicatesByFdi() {
             List<ToothStatusResult> teeth = teeth(new int[]{31, 31, 32, 41}, new double[]{0.0, 10.0, 0.0, 0.0});
 
-            // FastAPI: {31:70, 32:100, 41:100} → 0.7×90 + 0.3×70 = 84.0
-            assertThat(fastApiZoneScore(teeth)).isEqualTo(84.0);
-            // Spring 산식: {100, 70, 100, 100} → 0.7×92.5 + 0.3×70 = 85.75 → 85.8
-            assertThat(ScoreCalculator.zoneScore(teeth)).isEqualTo(85.8);
+            // FastAPI: {31:70, 32:100, 41:100} → 평균 90.0
+            assertThat(fastApiZoneScore(teeth)).isEqualTo(90.0);
+            // Spring 산식: {100, 70, 100, 100} → 평균 92.5
+            assertThat(ScoreCalculator.zoneScore(teeth)).isEqualTo(92.5);
         }
 
         @Test
@@ -197,7 +202,7 @@ class ScoreCalculatorTest {
             return teeth;
         }
 
-        /** main_v12._calculate_zone_metrics 미러 (DAMAGE_K=3.0, ZONE_MIN_TOOTH_COUNT=3). */
+        /** main_v12._calculate_zone_metrics 미러 (scoreVersion 2.3 단순 평균, DAMAGE_K=3.0, ZONE_MIN_TOOTH_COUNT=3). */
         private Double fastApiZoneScore(List<ToothStatusResult> teeth) {
             Map<Integer, Double> scoreByFdi = new HashMap<>();
             for (ToothStatusResult t : teeth) {
@@ -208,12 +213,66 @@ class ScoreCalculatorTest {
                 return null;
             }
             double avg = scoreByFdi.values().stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
-            double min = scoreByFdi.values().stream().mapToDouble(Double::doubleValue).min().orElse(0.0);
-            return pyRound1(0.7 * avg + 0.3 * min);
+            return pyRound1(avg);
         }
 
         private double pyRound1(double value) {
             return new BigDecimal(value).setScale(1, RoundingMode.HALF_EVEN).doubleValue();
+        }
+    }
+
+    /** 조회 API(리포트/대시보드/히스토리)가 쓰는 세션 점수가 POST /analyze 와 같은 구역 단순 평균인지 확인한다. */
+    @Nested
+    @DisplayName("sessionScore(List<AnalysisResult>)")
+    class SessionScoreFromResults {
+
+        @Test
+        @DisplayName("구역에 가중치를 두지 않는 단순 평균이다")
+        void simpleAverageOfZones() {
+            List<AnalysisResult> results = List.of(
+                    result(ViewType.LOWER_FRONT, LightType.WHITE_LIGHT, 80.0),
+                    result(ViewType.OUTER_CENTER, LightType.WHITE_LIGHT, 50.0));
+
+            assertThat(ScoreCalculator.sessionScore(results)).isEqualTo(65.0);
+            assertThat(ScoreCalculator.sessionScoreOrZero(results)).isEqualTo(65);
+        }
+
+        @Test
+        @DisplayName("구역 수가 달라도 각 구역이 같은 비중으로 들어간다")
+        void everyZoneWeighsTheSame() {
+            List<AnalysisResult> results = List.of(
+                    result(ViewType.UPPER_FRONT, LightType.WHITE_LIGHT, 91.2),
+                    result(ViewType.LOWER_FRONT, LightType.WHITE_LIGHT, 82.7),
+                    result(ViewType.LOWER_RIGHT_MOLAR, LightType.WHITE_LIGHT, 68.4),
+                    result(ViewType.OUTER_CENTER, LightType.WHITE_LIGHT, 88.0));
+
+            // (91.2 + 82.7 + 68.4 + 88.0) / 4 = 82.575 → 82.6 (리포트 UI 예시와 동일)
+            assertThat(ScoreCalculator.sessionScore(results)).isEqualTo(82.6);
+        }
+
+        @Test
+        @DisplayName("같은 구역의 백색광·UV 행은 합성한 뒤 한 구역으로 센다")
+        void combinesBothLightsPerZone() {
+            List<AnalysisResult> results = List.of(
+                    result(ViewType.LOWER_FRONT, LightType.WHITE_LIGHT, 80.0),
+                    result(ViewType.LOWER_FRONT, LightType.UV_LIGHT, 60.0));
+
+            // 치석 감점 20 + 치태 감점 40 × 0.6 = 44 → 56, 구역 1개뿐이라 평균도 56
+            assertThat(ScoreCalculator.sessionScore(results)).isEqualTo(56.0);
+        }
+
+        @Test
+        @DisplayName("유효 구역이 없으면 null / 정수 노출은 0")
+        void noValidZone() {
+            List<AnalysisResult> results = List.of(result(ViewType.LOWER_FRONT, LightType.WHITE_LIGHT, null));
+
+            assertThat(ScoreCalculator.sessionScore(results)).isNull();
+            assertThat(ScoreCalculator.sessionScoreOrZero(results)).isZero();
+        }
+
+        private AnalysisResult result(ViewType viewType, LightType lightType, Double zoneScore) {
+            ScanImage image = ScanImage.builder().viewType(viewType).lightType(lightType).build();
+            return AnalysisResult.builder().scanImage(image).viewType(viewType).zoneScore(zoneScore).build();
         }
     }
 }

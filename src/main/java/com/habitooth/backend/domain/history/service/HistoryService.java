@@ -166,13 +166,8 @@ public class HistoryService {
     }
 
     private int calcAvgScore(List<AnalysisResult> results) {
-        // totalScore(@Deprecated) → zoneScore. null(무효 구역)은 평균에서 제외.
-        // 구역별 치석/치태 점수를 합친 뒤 평균 — 두 광원으로 찍은 구역의 중복 집계 방지.
-        return (int) Math.round(
-                ScoreCalculator.combineZoneScores(results).values().stream()
-                        .mapToDouble(Double::doubleValue)
-                        .average()
-                        .orElse(0.0));
+        // 구역 단순 평균 — POST /analyze, 리포트, 대시보드와 같은 산식. 무효 구역(zoneScore=null) 제외.
+        return ScoreCalculator.sessionScoreOrZero(results);
     }
 
     private RiskLevel calcMaxRiskLevel(List<AnalysisResult> results) {

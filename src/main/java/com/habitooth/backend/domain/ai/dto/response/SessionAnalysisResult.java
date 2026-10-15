@@ -18,7 +18,7 @@ public class SessionAnalysisResult {
     @Schema(description = "이미지(구역)별 분석 결과 목록")
     private List<AiAnalyzeResponse> imageResults;
 
-    @Schema(description = "구역 가중 평균 세션 점수. 유효 구역이 하나도 없으면 null",
+    @Schema(description = "구역 단순 평균 세션 점수. 유효 구역이 하나도 없으면 null",
            example = "78.5", nullable = true)
     private Double sessionScore;
 
