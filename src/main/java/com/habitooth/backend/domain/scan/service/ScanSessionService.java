@@ -116,7 +116,11 @@ public class ScanSessionService {
 
     // 4. 세션 리포트
     @Transactional(readOnly = true)
-    public MeshCoordinateResponse getSessionReport(Long sessionId) {
+    public MeshCoordinateResponse getSessionReport(Long userId, Long sessionId) {
+        // 소유권 검증
+        scanSessionRepository.findByIdAndUserIdAndDeletedAtIsNull(sessionId, userId)
+                .orElseThrow(() -> new ScanHandler(ErrorCode.SESSION_NOT_FOUND));
+
         List<ScanImage> images = scanImageRepository.findAllByScanSessionId(sessionId);
         if (images.isEmpty()) {
             throw new ScanHandler(ErrorCode.NO_IMAGES_IN_SESSION);

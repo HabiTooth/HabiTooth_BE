@@ -24,17 +24,6 @@ import java.util.Map;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ScoreCalculator {
 
-    /**
-     * 점수 산식 버전. DAMAGE_K 등을 바꿔 과거 점수와 구분해야 할 때 올린다.
-     *
-     * <p>v2.2: 한 구역을 백색광(치석)·UV(치태)로 나눠 찍는 촬영이 실제로 동작하기 시작하면서
-     * 구역 점수 합성 규칙({@link #combineZoneScore})이 추가됐다.
-     *
-     * <p>v2.3: 구역 점수(치아 평균 0.7 + 최저 0.3 → 치아 단순 평균)와 세션 점수(구역 가중 평균 →
-     * 구역 단순 평균)를 모두 단순 평균으로 바꿨다. FastAPI scoreVersion 2.3 과 같은 산식이며,
-     * 리포트 UI 가 "촬영한 구역 점수의 평균", "치아 점수의 평균"으로 설명하는 것과 맞춘 것이다.
-     * ⚠️ v2.2 이하의 zoneScore/세션 점수와는 산식이 달라 그대로 비교하면 안 된다.
-     */
     public static final String SCORE_VERSION = "v2.3";
 
     /** toothScore 감점 계수. 실데이터로 재튜닝 예정인 임시값. */
@@ -57,10 +46,6 @@ public final class ScoreCalculator {
     /**
      * 구역 점수 = 채점 대상 치아 toothScore 의 <b>단순 평균</b>.
      * 채점 대상 치아가 {@value #MIN_VALID_TEETH}개 미만이면 신뢰 불가로 보고 null.
-     *
-     * <p>v2.2 까지는 {@code 0.7 × 평균 + 0.3 × 최저} 였으나, 리포트 UI 가 구역 점수를 "치아 점수의
-     * 평균"으로 설명하기로 하면서 FastAPI(scoreVersion 2.3)와 함께 단순 평균으로 확정했다.
-     * 백색광 구역은 FastAPI 가 계산한 값을 그대로 쓰므로 이 메서드는 UV(형광 치태) 구역에만 쓰인다.
      */
     public static Double zoneScore(List<ToothStatusResult> toothStatuses) {
         if (toothStatuses == null || toothStatuses.size() < MIN_VALID_TEETH) {
@@ -147,15 +132,7 @@ public final class ScoreCalculator {
 
     /**
      * 저장된 분석 결과들을 구역 단위로 합친다.
-     *
-     * <p>세션 점수를 다시 계산하는 조회 API(리포트/대시보드/히스토리)가 분석 시점
-     * ({@code AiAnalysisService.analyzeSession})과 같은 값을 내도록 하려면 반드시 이 메서드를
-     * 거쳐야 한다. 결과 행 하나는 이미지 1장(= 구역 1개 × 광원 1개)이라, 구역별로
-     * 그냥 평균 내거나 Map 에 덮어쓰면 치석/치태 중 한쪽이 유실된다.
-     *
-     * <p>병변 타입은 촬영 광원으로 판별한다(UV=치태, 그 외=치석) — 분석 파이프라인이
-     * 광원에 따라 갈리므로 이게 정본이다. 같은 구역·같은 광원 행이 여러 개면(재분석 등)
-     * 더 나쁜 점수를 취한다.
+
      */
     public static Map<ViewType, Double> combineZoneScores(List<AnalysisResult> results) {
         Map<ViewType, Map<LesionType, Double>> byZone = new LinkedHashMap<>();
@@ -176,11 +153,7 @@ public final class ScoreCalculator {
 
     /**
      * 저장된 분석 결과들로 세션 점수(구역 단순 평균)를 낸다.
-     *
-     * <p>조회 API(심플 리포트/대시보드/히스토리/세션 리포트)가 {@code POST /analyze} 와 같은 값을
-     * 내도록 종합 점수는 반드시 이 메서드를 거친다. 예전에는 조회 쪽이 구역 단순 평균을 따로 계산해
-     * 같은 세션인데 API 마다 점수가 달랐다.
-     *
+     
      * @return 유효 구역이 하나도 없으면 null
      */
     public static Double sessionScore(List<AnalysisResult> results) {
@@ -202,14 +175,6 @@ public final class ScoreCalculator {
 
     /**
      * 세션 점수 = 촬영한 구역들의 zoneScore 를 <b>단순 평균</b> 한 값.
-     *
-     * <p>v2.2 까지는 구역별 가중치(하악 설측·외측 중앙에 더 무겁게)를 둔 가중 평균이었으나,
-     * 리포트 UI 가 종합 점수를 "촬영한 구역 점수의 평균"으로 설명하기로 하면서 단순 평균으로
-     * 확정했다. 구역 가중치는 13구역 확정값이 나온 적 없는 임시값이기도 했다.
-     *
-     * <p>촬영한 구역만으로 평균하므로 이 값은 "이번에 찍은 구역이 어땠는가"일 뿐 전체 구강
-     * 상태가 아니다. 프론트에는 반드시 유효 구역 수를 병기해 노출할 것.
-     *
      * @param zoneScores viewType → zoneScore. null 인 무효 구역은 넣지 말 것.
      * @return 유효 구역이 하나도 없으면 null
      */
