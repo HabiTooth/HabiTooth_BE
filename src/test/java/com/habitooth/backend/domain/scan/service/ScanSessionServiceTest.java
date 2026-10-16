@@ -89,7 +89,7 @@ class ScanSessionServiceTest {
             MeshCoordinateResponse response = scanSessionService.getSessionReport(OWNER_ID, SESSION_ID);
 
             assertThat(response.getSessionId()).isEqualTo(SESSION_ID);
-            assertThat(response.getAverageScore()).isEqualTo(80);
+            assertThat(response.getAverageScore()).isEqualTo(80.0);
             assertThat(response.getToothSummaries()).isEmpty();
         }
     }

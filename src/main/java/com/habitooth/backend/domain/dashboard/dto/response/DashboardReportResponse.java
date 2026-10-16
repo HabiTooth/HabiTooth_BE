@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
 public class DashboardReportResponse {
     private Long sessionId;
     private LocalDateTime scannedAt;
-    private int averageScore;
+    private Double averageScore;   // 세션 종합 점수(소수 1자리). 유효 구역이 없으면 0.0
     private RiskLevel plaqueRiskLevel;
     private RiskLevel calculusRiskLevel;
 }

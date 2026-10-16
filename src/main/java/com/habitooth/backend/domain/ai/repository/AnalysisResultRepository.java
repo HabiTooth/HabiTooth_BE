@@ -2,6 +2,8 @@ package com.habitooth.backend.domain.ai.repository;
 
 import com.habitooth.backend.domain.ai.entity.AnalysisResult;
 import com.habitooth.backend.domain.ai.type.AnalysisStatus;
+import com.habitooth.backend.domain.common.type.ScanSessionStatus;
+import com.habitooth.backend.domain.common.type.ViewType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -48,6 +50,43 @@ public interface AnalysisResultRepository extends JpaRepository<AnalysisResult, 
             """)
     List<AnalysisResult> findLatestBySessionIdAndStatus(
             @Param("sessionId") Long sessionId,
+            @Param("status") AnalysisStatus status
+    );
+
+    /**
+     * 구역 점수 추이용: 사용자의 COMPLETED 세션 전체에서 특정 구역의 이미지별 최신 SUCCESS 결과를
+     * 세션 최신순으로 반환한다. 한 구역을 백색광·UV 로 찍은 세션은 행이 2개 나온다.
+     *
+     * <p>세션마다 {@link #findLatestSuccessBySessionId} 를 돌리면 세션 수만큼 쿼리가 나가므로 한 번에 가져온다.
+     * 세션 날짜를 바로 읽을 수 있게 ScanImage → ScanSession 까지 fetch join 한다.
+     */
+    default List<AnalysisResult> findLatestSuccessByUserIdAndViewType(Long userId, ViewType viewType) {
+        return findLatestByUserIdAndViewTypeAndStatus(
+                userId, viewType, ScanSessionStatus.COMPLETED, AnalysisStatus.SUCCESS);
+    }
+
+    @Query("""
+            SELECT ar
+            FROM AnalysisResult ar
+            JOIN FETCH ar.scanImage si
+            JOIN FETCH si.scanSession s
+            WHERE s.userId = :userId
+              AND s.status = :sessionStatus
+              AND s.deletedAt IS NULL
+              AND ar.viewType = :viewType
+              AND ar.analysisStatus = :status
+              AND ar.id = (
+                  SELECT MAX(ar2.id)
+                  FROM AnalysisResult ar2
+                  WHERE ar2.scanImage.id = ar.scanImage.id
+                    AND ar2.analysisStatus = :status
+              )
+            ORDER BY s.startedAt DESC, ar.id DESC
+            """)
+    List<AnalysisResult> findLatestByUserIdAndViewTypeAndStatus(
+            @Param("userId") Long userId,
+            @Param("viewType") ViewType viewType,
+            @Param("sessionStatus") ScanSessionStatus sessionStatus,
             @Param("status") AnalysisStatus status
     );
 }

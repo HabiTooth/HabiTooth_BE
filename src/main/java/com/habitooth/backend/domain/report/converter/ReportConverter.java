@@ -38,11 +38,8 @@ public class ReportConverter {
                 .taskId(analysisResult.getAiTaskId())
                 .analysisStatus(analysisResult.getAnalysisStatus())
                 .viewType(analysisResult.getViewType())
-                // 🆕 @Deprecated totalScore(v1, 신규 쓰기 없음) 대신 zoneScore 사용.
-                //    SingleImageReportResponse.totalScore 는 Integer 이므로 반올림해 변환한다.
-                .totalScore(analysisResult.getZoneScore() != null
-                        ? (int) Math.round(analysisResult.getZoneScore())
-                        : null)
+                // @Deprecated totalScore(v1, 신규 쓰기 없음) 대신 zoneScore 를 소수 1자리 그대로 노출한다.
+                .totalScore(analysisResult.getZoneScore())
                 .recommendation(analysisResult.getRecommendation())
                 .teeth(toToothAreaResponses(analysisResult.getToothAreas()))
                 .issues(toDetectedIssueResponses(analysisResult.getDetectedIssues()))

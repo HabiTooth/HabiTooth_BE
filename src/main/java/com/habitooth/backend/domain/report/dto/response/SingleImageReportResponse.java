@@ -29,8 +29,9 @@ public class SingleImageReportResponse {
     @Schema(description = "촬영 구역", example = "UPPER_FRONT")
     private ViewType viewType;
 
-    @Schema(description = "전체 구강 점수", example = "82")
-    private Integer totalScore;
+    @Schema(description = "구역 점수(zoneScore, 소수 1자리). 백색광은 치석, UV 는 치태 기준. 무효 구역이면 null",
+            example = "82.7", nullable = true)
+    private Double totalScore;
 
     @Schema(description = "AI 추천 문구", example = "치석 의심 부위가 있어 꼼꼼한 관리가 필요합니다.")
     private String recommendation;

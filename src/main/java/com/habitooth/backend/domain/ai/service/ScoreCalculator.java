@@ -156,9 +156,17 @@ public final class ScoreCalculator {
 
      */
     public static Map<ViewType, Double> combineZoneScores(List<AnalysisResult> results) {
+        return combineZoneScores(zoneScoresByLesion(results));
+    }
+
+    /**
+     * 저장된 분석 결과들을 구역 → (병변 타입 → zoneScore) 로 묶는다.
+     * 구역 리포트처럼 치석 점수·치태 점수를 따로 보여줘야 할 때 쓴다.
+     */
+    public static Map<ViewType, Map<LesionType, Double>> zoneScoresByLesion(List<AnalysisResult> results) {
         Map<ViewType, Map<LesionType, Double>> byZone = new LinkedHashMap<>();
         if (results == null) {
-            return Map.of();
+            return byZone;
         }
 
         for (AnalysisResult result : results) {
@@ -169,7 +177,7 @@ public final class ScoreCalculator {
                     .merge(measuredLesionType(result), result.getZoneScore(), Math::min);
         }
 
-        return combineZoneScores(byZone);
+        return byZone;
     }
 
     /**
@@ -181,14 +189,13 @@ public final class ScoreCalculator {
         return sessionScore(combineZoneScores(results));
     }
 
-    /** {@link #sessionScore(List)} 의 정수 노출용. 유효 구역이 없으면 0. */
-    public static int sessionScoreOrZero(List<AnalysisResult> results) {
+    public static double sessionScoreOrZero(List<AnalysisResult> results) {
         Double score = sessionScore(results);
-        return score == null ? 0 : (int) Math.round(score);
+        return score == null ? 0.0 : score;
     }
 
     /** 이미지의 광원 → 그 이미지가 측정한 병변 타입. 광원 정보가 없으면 기존 동작대로 치석. */
-    private static LesionType measuredLesionType(AnalysisResult result) {
+    public static LesionType measuredLesionType(AnalysisResult result) {
         ScanImage scanImage = result.getScanImage();
         LightType lightType = scanImage == null ? null : scanImage.getLightType();
         return lightType == LightType.UV_LIGHT ? LesionType.PLAQUE : LesionType.CALCULUS;
@@ -220,7 +227,8 @@ public final class ScoreCalculator {
         return round1(sum / count);
     }
 
-    private static double round1(double value) {
+    /** 점수·점수 차이의 공통 반올림(소수 1자리). 조회 API 가 scoreDiff 를 만들 때도 이걸 쓴다. */
+    public static double round1(double value) {
         return Math.round(value * 10) / 10.0;
     }
 }

@@ -6,7 +6,7 @@ public enum HistoryScoreFilter {
     MEDIUM, // 70~79점
     LOW;    // 70점 미만
 
-    public boolean matches(int score) {
+    public boolean matches(double score) {
         return switch (this) {
             case ALL -> true;
             case HIGH -> score >= 80;
