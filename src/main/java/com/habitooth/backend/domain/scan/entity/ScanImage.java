@@ -57,6 +57,12 @@ public class ScanImage {
     @Column(name = "s3_url", nullable = false, length = 1000)
     private String imageUrl;
 
+    /**
+     * 분석 결과 오버레이(PNG) 저장 경로
+     */
+    @Column(name = "overlay_image_url", length = 1000)
+    private String overlayImageUrl;
+
     @Column(name = "width")
     private Integer width;
 

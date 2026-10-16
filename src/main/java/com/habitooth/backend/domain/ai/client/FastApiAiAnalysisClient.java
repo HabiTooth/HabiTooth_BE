@@ -3,6 +3,7 @@ package com.habitooth.backend.domain.ai.client;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiBaseResponse;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiCalculusCrossCheck;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiDetectedIssue;
+import com.habitooth.backend.domain.ai.dto.fastapi.FastApiOverlay;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiFluorescenceToothStatus;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiPlaqueFluorescenceResponse;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiPlaqueRegion;
@@ -29,11 +30,15 @@ import com.habitooth.backend.domain.common.type.LightType;
 import com.habitooth.backend.domain.common.type.RiskLevel;
 import com.habitooth.backend.domain.common.type.ViewType;
 import com.habitooth.backend.global.error.ErrorCode;
+import com.habitooth.backend.domain.ai.dto.response.OverlayImageResult;
 import com.habitooth.backend.global.error.handler.AiAnalysisHandler;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.MultipartBodyBuilder;
@@ -50,8 +55,21 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
 
     private final WebClient aiWebClient;
 
-    public FastApiAiAnalysisClient(WebClient aiWebClient) {
+    /** report/generate 에 결과 오버레이 PNG 를 요청할지. 구버전 FastAPI 는 폼 필드를 무시하므로 켜 둬도 무해하다. */
+    private final boolean includeOverlay;
+
+    @Autowired
+    public FastApiAiAnalysisClient(
+            WebClient aiWebClient,
+            @Value("${ai.server.include-overlay:true}") boolean includeOverlay
+    ) {
         this.aiWebClient = aiWebClient;
+        this.includeOverlay = includeOverlay;
+    }
+
+    /** 오버레이 요청을 켠 기본 구성. 테스트용. */
+    public FastApiAiAnalysisClient(WebClient aiWebClient) {
+        this(aiWebClient, true);
     }
 
     @Override
@@ -325,10 +343,7 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
     }
 
     /**
-     * UV 형광 기반 치태 분석. 치석 모델과 달리 색 정보만 쓰므로 별도 모델 없이 동작하고,
-     * 결과도 FastAPI 내부의 별도 필드(fluorescenceToothStatuses)에 저장된다.
-     *
-     * <p>⚠️ /predict/tooth-area 가 먼저 실행돼 치아 폴리곤이 있어야 한다.
+     * UV 형광 기반 치태 분석
      */
     private FastApiPlaqueFluorescenceResponse predictPlaqueFluorescence(String taskId, String calculusTaskId) {
         LinkedMultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
@@ -367,6 +382,10 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
         body.add("task_id", taskId);
         if (sessionId != null) {
             body.add("session_id", String.valueOf(sessionId));
+        }
+        if (includeOverlay) {
+            // 사용자용 오버레이: 범례 패널 없이 병변만 그린 PNG(base64)가 result.overlayImage 로 온다.
+            body.add("include_overlay", "true");
         }
 
         FastApiReportResponse response = callFastApi(
@@ -538,6 +557,7 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
                 .expectedToothCount(reportResult.getExpectedToothCount())
                 .coverageRatio(reportResult.getCoverageRatio())
                 .calculusCrossCheck(calculusCrossCheck)
+                .overlay(convertOverlay(reportResult))
 
                 // 치아 단위 원시 상태
                 .toothStatuses(toothStatuses)
@@ -580,6 +600,34 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
                 .calculusPixels(crossCheck == null ? null : crossCheck.getCalculusPixels())
                 .teeth(teeth)
                 .build();
+    }
+
+    /**
+     * 오버레이는 보조 산출물이라 디코딩에 실패해도 분석을 실패시키지 않고 null 로 둔다.
+     */
+    private OverlayImageResult convertOverlay(FastApiResultData reportResult) {
+        FastApiOverlay overlay = reportResult.getOverlay();
+        String encoded = overlay == null ? null : overlay.getImage();
+        if (encoded == null || encoded.isBlank()) {
+            return null;
+        }
+
+        String payload = encoded.trim();
+        int comma = payload.indexOf(',');
+        if (payload.startsWith("data:") && comma > 0) {
+            payload = payload.substring(comma + 1);
+        }
+
+        try {
+            return OverlayImageResult.builder()
+                    .png(Base64.getDecoder().decode(payload))
+                    .width(overlay.getWidth())
+                    .height(overlay.getHeight())
+                    .build();
+        } catch (IllegalArgumentException e) {
+            log.warn("[AI_OVERLAY] overlayImage base64 디코딩 실패 → 오버레이 없이 진행. length={}", encoded.length(), e);
+            return null;
+        }
     }
 
     private ToothAreaResult convertToothArea(FastApiToothArea area) {

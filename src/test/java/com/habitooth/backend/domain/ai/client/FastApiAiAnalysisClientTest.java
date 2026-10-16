@@ -142,6 +142,13 @@ class FastApiAiAnalysisClientTest {
         assertThat(white.getTotalCalculusRatio()).isEqualTo(1.2);
         assertThat(white.getCalculusCrossCheck()).isNull();
 
+        // 결과 오버레이: report/generate 에 include_overlay 를 보내고, base64 PNG 를 디코딩해 둔다.
+        assertThat(formField(calls.get(4).body(), "include_overlay")).isEqualTo("true");
+        assertThat(white.getOverlay()).isNotNull();
+        assertThat(white.getOverlay().getPng()).containsExactly(0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A);
+        assertThat(white.getOverlay().getWidth()).isEqualTo(1600);
+        assertThat(white.getOverlay().getHeight()).isEqualTo(1200);
+        assertThat(uv.getOverlay()).isNull();   // UV 응답(구버전 형태)에는 overlayImage 가 없다
         // UV 2.3: FastAPI 가 형광 구역 점수(fluorescenceZoneScore)를 주므로 그대로 싣는다.
         //   형광 치태는 toothStatuses(PLAQUE) + issues(confidence=null) 로. SKIPPED/NOT_DETECTED 는 상태만 남기고 점수 없음.
         //   plaqueRegions 는 FastAPI 가 이미 치석 겹침을 뺀 그대로 읽는다.
@@ -294,6 +301,8 @@ class FastApiAiAnalysisClientTest {
                 + "\"expectedToothCount\":2,\"coverageRatio\":0.5,"
                 + "\"zoneScoreBreakdown\":{\"expectedToothCount\":2,\"detectedToothCount\":1,\"coverageRatio\":0.5,"
                 + "\"meanScore\":82.4,\"minScore\":82.4,\"minScoreTooth\":11},"
+                + "\"overlay\":{\"image\":\"iVBORw0KGgo=\",\"width\":1600,\"height\":1200,\"format\":\"png\"},"
+                + "\"toothOverlays\":[],"
                 + "\"scoreVersion\":\"2.3\",\"summary\":{\"totalPlaqueRatio\":0.0,\"totalCalculusRatio\":1.2,"
                 + "\"totalFluorescencePlaqueRatio\":0.0},"
                 + "\"toothStatuses\":[{\"toothNumber\":11,\"surface\":\"INNER\",\"status\":\"DETECTED\","

@@ -43,4 +43,12 @@ public class SingleImageReportResponse {
 
     @Schema(description = "분석 결과 생성 시각")
     private LocalDateTime createdAt;
+
+    @Schema(description = "원본 사진 파일 API 경로. 인증 헤더를 붙여 GET 하면 이미지(S3 면 presigned URL 로 302)",
+            example = "/api/scan-images/1/file")
+    private String imageFileUrl;
+
+    @Schema(description = "분석 오버레이(PNG) 파일 API 경로. 백색광=치석, UV=치태 오버레이. 오버레이가 없으면 null",
+            example = "/api/scan-images/1/overlay", nullable = true)
+    private String overlayFileUrl;
 }

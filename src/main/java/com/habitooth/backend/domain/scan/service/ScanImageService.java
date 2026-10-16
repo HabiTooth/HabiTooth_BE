@@ -5,6 +5,7 @@ import com.habitooth.backend.domain.common.type.ViewType;
 import com.habitooth.backend.domain.scan.converter.ScanConverter;
 import com.habitooth.backend.domain.scan.dto.request.ScanImageUploadRequest;
 import com.habitooth.backend.domain.scan.dto.request.ScanImageUploadRequestForSession;
+import com.habitooth.backend.domain.scan.dto.response.ScanImageFile;
 import com.habitooth.backend.domain.scan.dto.response.ScanImageUploadResponse;
 import com.habitooth.backend.domain.scan.entity.ScanImage;
 import com.habitooth.backend.domain.scan.entity.ScanSession;
@@ -15,6 +16,7 @@ import com.habitooth.backend.global.error.ErrorCode;
 import com.habitooth.backend.global.error.handler.AiAnalysisHandler;
 import com.habitooth.backend.global.error.handler.ScanHandler;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.Resource;
@@ -26,9 +28,9 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
+import java.net.URI;
+import java.time.Duration;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -37,6 +39,10 @@ public class ScanImageService {
     private final ScanSessionRepository scanSessionRepository;
     private final ScanImageRepository scanImageRepository;
     private final ImageStorage imageStorage;
+
+    /** presigned URL 유효 시간(초). S3 저장소에서만 의미가 있다. */
+    @Value("${file.s3.presign-ttl-seconds:300}")
+    private long presignTtlSeconds = 300;
 
     @Transactional
     public ScanImageUploadResponse uploadImage(
@@ -207,14 +213,39 @@ public class ScanImageService {
         return imageStorage.getFilename(scanImage.getImageUrl());
     }
 
+    /** 저장소에서 파일을 지운다. 로컬/S3 모두 {@link ImageStorage#delete} 로 위임한다. 실패는 로그만 남긴다. */
     public void deleteFile(String imageUrl) {
-        try{
-            Resource resource = imageStorage.loadAsResource(imageUrl);
-            Path path = Paths.get(resource.getURI());
-            Files.deleteIfExists(path);
-            log.info("Deleted file: {}", path);
-        }catch (Exception e) {
+        if (imageUrl == null || imageUrl.isBlank()) {
+            return;
+        }
+        try {
+            imageStorage.delete(imageUrl);
+        } catch (Exception e) {
             log.error("Failed to delete file: {}", imageUrl, e);
         }
+    }
+
+    /**
+     * 원본/오버레이 파일 조회*/
+    @Transactional(readOnly = true)
+    public ScanImageFile getImageFile(Long userId, Long scanImageId, ScanImageFile.Kind kind) {
+        ScanImage scanImage = getScanImage(userId, scanImageId);
+
+        String imageUrl = kind == ScanImageFile.Kind.OVERLAY
+                ? scanImage.getOverlayImageUrl()
+                : scanImage.getImageUrl();
+        if (imageUrl == null || imageUrl.isBlank()) {
+            throw kind == ScanImageFile.Kind.OVERLAY
+                    ? new ScanHandler(ErrorCode.SCAN_IMAGE_OVERLAY_NOT_FOUND)
+                    : new AiAnalysisHandler(ErrorCode.SCAN_IMAGE_URL_EMPTY);
+        }
+
+        Optional<URI> presigned = imageStorage.presignedUri(imageUrl, Duration.ofSeconds(presignTtlSeconds));
+        if (presigned.isPresent()) {
+            return ScanImageFile.redirect(presigned.get());
+        }
+
+        Resource resource = imageStorage.loadAsResource(imageUrl);
+        return ScanImageFile.stream(resource, ImageStorage.contentTypeOf(imageUrl), imageStorage.getFilename(imageUrl));
     }
 }

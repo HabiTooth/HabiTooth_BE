@@ -36,6 +36,7 @@ public enum ErrorCode {
     SCAN_IMAGE_URL_EMPTY(HttpStatus.BAD_REQUEST, "AI4004", "촬영 이미지 URL이 비어 있습니다."),
     SCAN_IMAGE_URL_INVALID(HttpStatus.BAD_REQUEST, "AI4005", "촬영 이미지 URL 형식이 올바르지 않습니다."),
     ANALYSIS_RESULT_NOT_FOUND(HttpStatus.NOT_FOUND, "AI4010", "저장된 AI 분석 결과를 찾을 수 없습니다."),
+    SCAN_IMAGE_OVERLAY_NOT_FOUND(HttpStatus.NOT_FOUND, "AI4006", "분석 오버레이 이미지가 없습니다. 아직 분석 전이거나 오버레이를 받지 못한 이미지입니다."),
 
     AI_SERVER_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "AI5001", "AI 서버에 연결할 수 없습니다."),
     AI_SERVER_RESPONSE_ERROR(HttpStatus.BAD_GATEWAY, "AI5002", "AI 서버 응답 처리 중 오류가 발생했습니다."),

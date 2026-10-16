@@ -24,6 +24,7 @@ import com.habitooth.backend.domain.scan.entity.ScanSession;
 import com.habitooth.backend.domain.scan.repository.ScanImageRepository;
 import com.habitooth.backend.domain.scan.repository.ScanSessionRepository;
 import com.habitooth.backend.domain.scan.service.ScanImageService;
+import com.habitooth.backend.domain.scan.storage.ImageStorage;
 import com.habitooth.backend.domain.user.entity.UserMissingTooth;
 import com.habitooth.backend.domain.user.repository.UserMissingToothRepository;
 import com.habitooth.backend.domain.user.repository.UserRepository;
@@ -66,6 +67,7 @@ public class AiAnalysisService {
     private final UserRepository userRepository;
     private final UserMissingToothRepository userMissingToothRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final ImageStorage imageStorage;
 
     // UV(형광 치태) 이미지의 치아/구역 점수 산식 버전. 백색광은 FastAPI 가 준 scoreVersion 을 저장한다.
     private static final String SCORE_VERSION = ScoreCalculator.SCORE_VERSION;
@@ -108,6 +110,8 @@ public class AiAnalysisService {
             // 저장된 엔티티를 정본으로 삼아 응답 DTO 의 구역 점수 필드를 되채운다
             // (백색광 = FastAPI 값, UV = Spring 이 형광 치태 비율로 계산한 값).
             AnalysisResult saved = analysisResultService.save(userId, scanImageId, response);
+
+            storeOverlay(scanImage, response);
 
             return response.toBuilder()
                     .analysisResultId(saved.getId())
@@ -303,6 +307,8 @@ public class AiAnalysisService {
 
                     saveDetectedIssues(savedResult, analyzeResponse.getIssues());
 
+                    storeOverlay(image, analyzeResponse);
+
                     if (zoneValid) {
                         LesionType measured = image.getLightType() == LightType.UV_LIGHT
                                 ? LesionType.PLAQUE
@@ -429,6 +435,33 @@ public class AiAnalysisService {
                             .polygonJson(polygonJson)
                             .build()
             );
+        }
+    }
+
+    // ==================================================================
+    // 오버레이 저장
+    // ==================================================================
+
+    private void storeOverlay(ScanImage image, AiAnalyzeResponse response) {
+        OverlayImageResult overlay = response == null ? null : response.getOverlay();
+        if (overlay == null || overlay.getPng() == null || overlay.getPng().length == 0) {
+            return;
+        }
+
+        try {
+            Long sessionId = image.getScanSession() != null ? image.getScanSession().getId() : null;
+            String directory = "scan/" + sessionId + "/overlay";
+            String prefix = image.getViewType() + "_"
+                    + (image.getLightType() == LightType.UV_LIGHT ? "UV" : "WHITE") + "_overlay";
+
+            String overlayUrl = imageStorage.store(overlay.getPng(), "image/png", ".png", directory, prefix);
+            image.setOverlayImageUrl(overlayUrl);
+            scanImageRepository.save(image);
+
+            log.info("[AI_OVERLAY] 저장 완료. scanImageId={} url={} size={}x{}",
+                    image.getId(), overlayUrl, overlay.getWidth(), overlay.getHeight());
+        } catch (RuntimeException e) {
+            log.warn("[AI_OVERLAY] 오버레이 저장 실패(무시). scanImageId={}", image.getId(), e);
         }
     }
 
