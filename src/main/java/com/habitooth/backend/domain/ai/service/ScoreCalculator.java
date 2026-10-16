@@ -2,6 +2,7 @@ package com.habitooth.backend.domain.ai.service;
 
 import com.habitooth.backend.domain.ai.dto.response.ToothStatusResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisResult;
+import com.habitooth.backend.domain.ai.type.ToothDetectionStatus;
 import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.common.type.LightType;
 import com.habitooth.backend.domain.common.type.ViewType;
@@ -30,7 +31,8 @@ public final class ScoreCalculator {
     private static final double DAMAGE_K = 3.0;
 
     /** 구역 점수를 신뢰하려면 채점 대상 치아가 최소 이 개수는 있어야 한다. */
-    private static final int MIN_VALID_TEETH = 3;
+    private static final int MIN_VALID_TEETH = 2;   // FastAPI ZONE_MIN_TOOTH_COUNT 와 동일. 한쪽을 바꾸면 다른 쪽도.
+    private static final double MIN_COVERAGE_RATIO = 0.6;
 
     /**
      * 치아 점수 = {@code max(0, 100 - DAMAGE_K × areaRatio)}.
@@ -44,20 +46,39 @@ public final class ScoreCalculator {
     }
 
     /**
-     * 구역 점수 = 채점 대상 치아 toothScore 의 <b>단순 평균</b>.
-     * 채점 대상 치아가 {@value #MIN_VALID_TEETH}개 미만이면 신뢰 불가로 보고 null.
+     * 구역 점수 = 검출(DETECTED)된 치아 toothScore 의 <b>단순 평균</b>.
+     * 검출 치아가 {@value #MIN_VALID_TEETH}개 미만이거나 커버리지(검출/기대)가 {@value #MIN_COVERAGE_RATIO}
+     * 미만이면 신뢰 불가로 보고 null. NOT_DETECTED/SKIPPED 행은 분모(기대 치아)에만 들어간다.
+     *
+     * <p>v2.2 까지는 {@code 0.7 × 평균 + 0.3 × 최저} 였으나, 리포트 UI 가 구역 점수를 "치아 점수의
+     * 평균"으로 설명하기로 하면서 FastAPI(scoreVersion 2.3)와 함께 단순 평균으로 확정했다.
+     * 2.3 부터는 UV 구역 점수도 FastAPI 가 주므로, 이 메서드는 구버전 FastAPI 의 UV 결과에만 쓰인다.
      */
     public static Double zoneScore(List<ToothStatusResult> toothStatuses) {
-        if (toothStatuses == null || toothStatuses.size() < MIN_VALID_TEETH) {
+        if (toothStatuses == null || toothStatuses.isEmpty()) {
             return null;
         }
 
-        double avg = toothStatuses.stream()
+        List<ToothStatusResult> detected = toothStatuses.stream()
+                .filter(ScoreCalculator::isScorable)
+                .toList();
+        double coverage = (double) detected.size() / toothStatuses.size();
+        if (detected.size() < MIN_VALID_TEETH || coverage < MIN_COVERAGE_RATIO) {
+            return null;
+        }
+
+        double avg = detected.stream()
                 .mapToDouble(t -> toothScore(t.getAreaRatio()))
                 .average()
                 .orElse(0.0);
 
         return round1(avg);
+    }
+
+    /** 채점 대상 치아인지. status 가 없는(구버전) 행은 전부 검출된 치아다. */
+    public static boolean isScorable(ToothStatusResult tooth) {
+        return tooth != null
+                && (tooth.getStatus() == null || tooth.getStatus() == ToothDetectionStatus.DETECTED);
     }
 
     /**

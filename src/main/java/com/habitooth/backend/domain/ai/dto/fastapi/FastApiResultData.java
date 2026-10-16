@@ -15,6 +15,14 @@ public class FastApiResultData {
     @JsonProperty("zoneValid")
     private Boolean zoneValid;
     private Integer detectedToothCount;
+    /** 2.3: 구역의 기대 치아 수(핵심 시퀀스 − 결손치). 구버전은 null. */
+    private Integer expectedToothCount;
+    /** 2.3: 검출 치아 / 기대 치아. 0.6 미만이면 FastAPI 가 구역을 무효로 본다. */
+    private Double coverageRatio;
+    /** 2.3: UV task 의 형광 치태 구역 점수(치아 점수 단순 평균). 무효 구역이면 null. 구버전은 null → Spring 계산. */
+    private Double fluorescenceZoneScore;
+    /** 2.3: UV 구역 유효 여부. 이 값이 null 이면 구버전 응답으로 보고 Spring 이 UV 점수를 계산한다. */
+    private Boolean fluorescenceZoneValid;
     private String scoreVersion;
     private FastApiSummary summary;
     private List<FastApiToothStatus> toothStatuses;

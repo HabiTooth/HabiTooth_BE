@@ -18,6 +18,14 @@ import lombok.NoArgsConstructor;
 public class FastApiFluorescenceToothStatus {
     private Integer areaId;
     private Integer toothNumber;
+    /** 2.3: 촬영면(INNER/OUTER) */
+    private String surface;
+    /** 2.3: DETECTED / NOT_DETECTED / SKIPPED. 구버전은 null → skipped 플래그로 판정한다. */
+    private String status;
+    /** 2.3: FastAPI 가 치석과 같은 산식으로 계산한 치아 점수. DETECTED 가 아니면 null. 구버전은 null → Spring 계산. */
+    private Double toothScore;
+    /** 2.3: DETECTED 가 아니면 "UNKNOWN". 구버전은 null → Spring 판정. */
+    private String riskLevel;
     private Double plaqueRatio;
     private Integer pixelCount;
     private Integer flaggedPixels;

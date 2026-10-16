@@ -15,6 +15,7 @@ import com.habitooth.backend.domain.ai.dto.fastapi.FastApiTaskInitResponse;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiTaskResult;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiTaskResultResponse;
 import com.habitooth.backend.domain.ai.dto.fastapi.FastApiToothArea;
+import com.habitooth.backend.domain.ai.dto.fastapi.FastApiToothStatus;
 import com.habitooth.backend.domain.ai.dto.response.AiAnalyzeResponse;
 import com.habitooth.backend.domain.ai.dto.response.CalculusCrossCheckResult;
 import com.habitooth.backend.domain.ai.dto.response.CaptureQualityResponse;
@@ -22,6 +23,7 @@ import com.habitooth.backend.domain.ai.dto.response.DetectedIssueResult;
 import com.habitooth.backend.domain.ai.dto.response.PolygonPoint;
 import com.habitooth.backend.domain.ai.dto.response.ToothAreaResult;
 import com.habitooth.backend.domain.ai.dto.response.ToothStatusResult;
+import com.habitooth.backend.domain.ai.type.ToothDetectionStatus;
 import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.common.type.LightType;
 import com.habitooth.backend.domain.common.type.RiskLevel;
@@ -468,16 +470,28 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
             toothStatuses = reportResult.getToothStatuses() == null
                     ? List.of()
                     : reportResult.getToothStatuses().stream()
-                            .map(status -> ToothStatusResult.builder()
-                                    .toothNumber(status.getToothNumber())
-                                    .templateRegionId(
-                                            convertTemplateRegionId(status.getToothNumber()))
-                                    .lesionType(convertLesionType(status.getLesionType()))
-                                    .areaRatio(status.getAreaRatio())
-                                    .toothScore(status.getToothScore())
-                                    .riskLevel(convertRiskLevel(status.getRiskLevel()))
-                                    .build())
+                            .map(this::convertToothStatus)
                             .toList();
+        }
+
+        // 2.3 부터 UV 구역 점수도 FastAPI 가 계산한다(fluorescenceZoneScore). 그 전 버전은 필드가 없으므로
+        // 점수 필드를 비워 Spring(ScoreCalculator)이 계산하게 둔다. 판별 기준은 fluorescenceZoneValid 의 존재.
+        boolean uvScoredByFastApi = fluorescenceMode && reportResult.getFluorescenceZoneValid() != null;
+        Double zoneScore;
+        Boolean zoneValid;
+        String scoreVersion;
+        if (!fluorescenceMode) {
+            zoneScore = reportResult.getZoneScore();
+            zoneValid = Boolean.TRUE.equals(reportResult.getZoneValid());
+            scoreVersion = reportResult.getScoreVersion();
+        } else if (uvScoredByFastApi) {
+            zoneScore = reportResult.getFluorescenceZoneScore();
+            zoneValid = Boolean.TRUE.equals(reportResult.getFluorescenceZoneValid());
+            scoreVersion = reportResult.getScoreVersion();
+        } else {
+            zoneScore = null;
+            zoneValid = null;
+            scoreVersion = null;
         }
 
         Double totalCalculusRatio = 0.0;
@@ -499,13 +513,16 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
             }
         }
 
-        // 책임 경계: 백색광 구역 점수는 FastAPI(report.zoneScore) 가 계산한 값이 정본이다.
-        // UV 는 FastAPI 가 구역 점수를 주지 않으므로(null) 여기서는 비워 두고,
-        // 형광 치태 비율 기반 점수 계산과 치석·치태 합성(combineZoneScore)은 Spring 이 한다.
-        Integer detectedToothCount = !fluorescenceMode && reportResult.getDetectedToothCount() != null
+        // 검출 치아 수: 2.3 은 UV 에도 report.detectedToothCount 를 채워 준다(구버전 UV 는 0 으로 와서 못 쓴다).
+        // 폴백은 DETECTED 상태 치아 수, 그것도 없으면 폴리곤 세그멘테이션 개수.
+        boolean reportCountUsable = reportResult.getDetectedToothCount() != null
+                && (!fluorescenceMode || uvScoredByFastApi);
+        long detectedStatusCount = toothStatuses.stream()
+                .filter(t -> t.getStatus() == null || t.getStatus() == ToothDetectionStatus.DETECTED)
+                .count();
+        Integer detectedToothCount = reportCountUsable
                 ? reportResult.getDetectedToothCount()
-                // 채점 기준 치아 수 = FDI 확정 toothStatuses 개수 (없으면 폴리곤 세그멘테이션 개수로 폴백)
-                : (toothStatuses.isEmpty() ? teeth.size() : toothStatuses.size());
+                : (toothStatuses.isEmpty() ? teeth.size() : (int) detectedStatusCount);
 
         return AiAnalyzeResponse.builder()
                 .scanImageId(scanImageId)
@@ -514,10 +531,12 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
                 .status("COMPLETED")
                 .teeth(teeth)
                 .issues(issues)
-                .zoneScore(fluorescenceMode ? null : reportResult.getZoneScore())
-                .zoneValid(fluorescenceMode ? null : Boolean.TRUE.equals(reportResult.getZoneValid()))
-                .scoreVersion(fluorescenceMode ? null : reportResult.getScoreVersion())
+                .zoneScore(zoneScore)
+                .zoneValid(zoneValid)
+                .scoreVersion(scoreVersion)
                 .detectedToothCount(detectedToothCount)
+                .expectedToothCount(reportResult.getExpectedToothCount())
+                .coverageRatio(reportResult.getCoverageRatio())
                 .calculusCrossCheck(calculusCrossCheck)
 
                 // 치아 단위 원시 상태
@@ -585,34 +604,94 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
     }
 
     /**
+     * 백색광(모델 기반) 치아 상태 1건 변환.
+     *
+     * <p>2.3 부터 기대 치아 전부가 오고 미검출 치아는 {@code status=NOT_DETECTED}, {@code riskLevel="UNKNOWN"},
+     * {@code areaRatio=null} 이다. 예전엔 riskLevel 을 무조건 enum 으로 바꾸다 UNKNOWN 에서 예외가 나
+     * 기대 치아 하나만 안 잡혀도 구역 분석이 통째로 실패했다. 검출된 치아만 엄격히 변환하고,
+     * 나머지는 상태만 남긴 채 점수 필드를 비운다(채점·집계는 DETECTED 만 센다).
+     */
+    private ToothStatusResult convertToothStatus(FastApiToothStatus status) {
+        ToothDetectionStatus detection =
+                convertDetectionStatus(status.getStatus(), status.getAreaRatio() != null);
+        boolean detected = detection == ToothDetectionStatus.DETECTED;
+
+        return ToothStatusResult.builder()
+                .toothNumber(status.getToothNumber())
+                .templateRegionId(convertTemplateRegionId(status.getToothNumber()))
+                .status(detection)
+                .lesionType(convertLesionType(status.getLesionType()))
+                .areaRatio(detected ? status.getAreaRatio() : null)
+                .toothScore(detected ? status.getToothScore() : null)
+                .riskLevel(detected ? convertRiskLevel(status.getRiskLevel()) : null)
+                .build();
+    }
+
+    /**
      * UV 형광 치아별 결과 → 치아 단위 상태.
      *
      * <p>치석 결과와 같은 자리에 실어 보내야 점수 계산({@code ScoreCalculator})과
      * AnalysisToothArea 저장이 광원과 무관하게 그대로 동작한다.
      *
-     * <p>{@code skipped=true}(치아 픽셀 부족으로 비율 산출 불가)와 FDI 번호가
-     * 확정되지 않은 치아는 제외한다 — 채점에 넣으면 "치태 0% 인 건강한 치아"로
-     * 오인돼 구역 점수가 부풀려진다.
+     * <p>2.3 은 기대 치아 전부를 status(DETECTED/NOT_DETECTED/SKIPPED)와 함께 주고 toothScore/riskLevel 도
+     * 계산해 준다. 구버전은 status 가 없어 {@code skipped} 로 SKIPPED 를 판정하고 점수는 Spring 이 낸다.
+     * SKIPPED(치아 픽셀 부족)·NOT_DETECTED 행은 상태만 남기고 점수 필드를 비운다 — 채점에 넣으면
+     * "치태 0% 인 건강한 치아"로 오인돼 구역 점수가 부풀려진다.
      */
     private List<ToothStatusResult> convertFluorescenceToothStatuses(
             List<FastApiFluorescenceToothStatus> statuses
     ) {
         return statuses.stream()
-                .filter(status -> !Boolean.TRUE.equals(status.getSkipped()))
                 .filter(status -> status.getToothNumber() != null)
                 .map(status -> {
+                    ToothDetectionStatus detection = fluorescenceDetectionStatus(status);
+                    boolean detected = detection == ToothDetectionStatus.DETECTED;
                     double areaRatio = status.getPlaqueRatio() == null
                             ? 0.0
                             : status.getPlaqueRatio();
+                    RiskLevel riskLevel = null;
+                    if (detected) {
+                        riskLevel = status.getRiskLevel() != null && !status.getRiskLevel().isBlank()
+                                ? convertRiskLevel(status.getRiskLevel())
+                                : riskLevelOf(areaRatio);
+                    }
                     return ToothStatusResult.builder()
                             .toothNumber(status.getToothNumber())
                             .templateRegionId(convertTemplateRegionId(status.getToothNumber()))
+                            .status(detection)
                             .lesionType(LesionType.PLAQUE)
-                            .areaRatio(areaRatio)
-                            .riskLevel(riskLevelOf(areaRatio))
+                            .areaRatio(detected ? areaRatio : null)
+                            .toothScore(detected ? status.getToothScore() : null)
+                            .riskLevel(riskLevel)
                             .build();
                 })
                 .toList();
+    }
+
+    /** 2.3 status 문자열 우선, 없으면(구버전) skipped 플래그로 판정. */
+    private ToothDetectionStatus fluorescenceDetectionStatus(FastApiFluorescenceToothStatus status) {
+        if (status.getStatus() != null && !status.getStatus().isBlank()) {
+            return convertDetectionStatus(status.getStatus(), !Boolean.TRUE.equals(status.getSkipped()));
+        }
+        return Boolean.TRUE.equals(status.getSkipped())
+                ? ToothDetectionStatus.SKIPPED
+                : ToothDetectionStatus.DETECTED;
+    }
+
+    /**
+     * status 문자열 → enum. 구버전(null)은 전부 검출된 치아였으므로 DETECTED.
+     * 모르는 값이 오면 실패시키지 않고 {@code hasMeasurement} 로 보수적으로 판정한다.
+     */
+    private ToothDetectionStatus convertDetectionStatus(String status, boolean hasMeasurement) {
+        if (status == null || status.isBlank()) {
+            return hasMeasurement ? ToothDetectionStatus.DETECTED : ToothDetectionStatus.NOT_DETECTED;
+        }
+        try {
+            return ToothDetectionStatus.valueOf(status.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            log.warn("FastAPI가 알 수 없는 tooth status 를 반환했습니다. status={} → 측정값 유무로 판정", status);
+            return hasMeasurement ? ToothDetectionStatus.DETECTED : ToothDetectionStatus.NOT_DETECTED;
+        }
     }
 
     /**

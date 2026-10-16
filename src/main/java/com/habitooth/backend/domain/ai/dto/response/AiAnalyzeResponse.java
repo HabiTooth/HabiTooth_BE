@@ -61,6 +61,13 @@ public class AiAnalyzeResponse {
     @Schema(description = "이 이미지에서 검출된 치아 개수", example = "8")
     private Integer detectedToothCount;
 
+    @Schema(description = "구역의 기대 치아 수(핵심 시퀀스 − 결손치). 구버전 FastAPI 응답이면 null",
+            example = "6", nullable = true)
+    private Integer expectedToothCount;
+
+    @Schema(description = "검출 치아 / 기대 치아. 0.6 미만이면 구역 무효", example = "0.833", nullable = true)
+    private Double coverageRatio;
+
     @Schema(description = "점수 산식 버전", example = "2.2")
     private String scoreVersion;
 

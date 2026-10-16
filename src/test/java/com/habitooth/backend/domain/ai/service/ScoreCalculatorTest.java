@@ -2,6 +2,7 @@ package com.habitooth.backend.domain.ai.service;
 
 import com.habitooth.backend.domain.ai.dto.response.ToothStatusResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisResult;
+import com.habitooth.backend.domain.ai.type.ToothDetectionStatus;
 import com.habitooth.backend.domain.common.type.LightType;
 import com.habitooth.backend.domain.scan.entity.ScanImage;
 import com.habitooth.backend.domain.common.type.LesionType;
@@ -181,9 +182,9 @@ class ScoreCalculatorTest {
         }
 
         @Test
-        @DisplayName("FDI 확정 치아 3개 미만이면 둘 다 무효(null) → 그 구역은 UV 치태 점수만으로 합성된다")
+        @DisplayName("검출 치아 2개 미만이면 둘 다 무효(null) → 그 구역은 UV 치태 점수만으로 합성된다")
         void bothInvalidBelowMinimumTeeth() {
-            List<ToothStatusResult> teeth = teeth(new int[]{31, 32}, new double[]{0.0, 5.0});
+            List<ToothStatusResult> teeth = teeth(new int[]{31}, new double[]{5.0});
 
             assertThat(fastApiZoneScore(teeth)).isNull();
             assertThat(ScoreCalculator.zoneScore(teeth)).isNull();
@@ -202,14 +203,14 @@ class ScoreCalculatorTest {
             return teeth;
         }
 
-        /** main_v12._calculate_zone_metrics 미러 (scoreVersion 2.3 단순 평균, DAMAGE_K=3.0, ZONE_MIN_TOOTH_COUNT=3). */
+        /** main_prod._calculate_zone_metrics 미러 (scoreVersion 2.3 단순 평균, DAMAGE_K=3.0, ZONE_MIN_TOOTH_COUNT=2). */
         private Double fastApiZoneScore(List<ToothStatusResult> teeth) {
             Map<Integer, Double> scoreByFdi = new HashMap<>();
             for (ToothStatusResult t : teeth) {
                 double toothScore = pyRound1(Math.max(0.0, 100.0 - 3.0 * t.getAreaRatio()));
                 scoreByFdi.merge(t.getToothNumber(), toothScore, Math::min);
             }
-            if (scoreByFdi.size() < 3) {
+            if (scoreByFdi.size() < 2) {
                 return null;
             }
             double avg = scoreByFdi.values().stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
@@ -218,6 +219,57 @@ class ScoreCalculatorTest {
 
         private double pyRound1(double value) {
             return new BigDecimal(value).setScale(1, RoundingMode.HALF_EVEN).doubleValue();
+        }
+    }
+
+    /** 2.3 응답처럼 toothStatuses 에 미검출 치아(NOT_DETECTED/SKIPPED)가 섞여 올 때의 구역 점수. */
+    @Nested
+    @DisplayName("zoneScore - 검출 상태 반영")
+    class ZoneScoreWithDetectionStatus {
+
+        @Test
+        @DisplayName("미검출 치아는 평균에서 빠지고 분모(기대 치아)에만 들어간다")
+        void notDetectedExcludedFromAverage() {
+            List<ToothStatusResult> teeth = List.of(
+                    tooth(31, ToothDetectionStatus.DETECTED, 0.0),      // 100
+                    tooth(41, ToothDetectionStatus.DETECTED, 10.0),     // 70
+                    tooth(32, ToothDetectionStatus.NOT_DETECTED, null));
+
+            // 검출 2/3 = 0.67 ≥ 0.6 → 유효, 평균 (100 + 70) / 2
+            assertThat(ScoreCalculator.zoneScore(teeth)).isEqualTo(85.0);
+        }
+
+        @Test
+        @DisplayName("커버리지가 60% 미만이면 검출 치아가 2개 이상이어도 무효")
+        void lowCoverageInvalidates() {
+            List<ToothStatusResult> teeth = List.of(
+                    tooth(31, ToothDetectionStatus.DETECTED, 0.0),
+                    tooth(41, ToothDetectionStatus.DETECTED, 10.0),
+                    tooth(32, ToothDetectionStatus.NOT_DETECTED, null),
+                    tooth(42, ToothDetectionStatus.SKIPPED, null),
+                    tooth(33, ToothDetectionStatus.NOT_DETECTED, null));
+
+            assertThat(ScoreCalculator.zoneScore(teeth)).isNull();   // 2/5 = 0.4
+        }
+
+        @Test
+        @DisplayName("status 가 없는 구버전 응답은 전부 검출 치아로 본다 (기존 동작 유지)")
+        void legacyRowsWithoutStatusAreDetected() {
+            List<ToothStatusResult> teeth = List.of(
+                    tooth(31, null, 0.0),
+                    tooth(41, null, 10.0));
+
+            assertThat(ScoreCalculator.zoneScore(teeth)).isEqualTo(85.0);
+            assertThat(ScoreCalculator.isScorable(teeth.get(0))).isTrue();
+        }
+
+        private ToothStatusResult tooth(int fdi, ToothDetectionStatus status, Double areaRatio) {
+            return ToothStatusResult.builder()
+                    .toothNumber(fdi)
+                    .status(status)
+                    .lesionType(LesionType.CALCULUS)
+                    .areaRatio(areaRatio)
+                    .build();
         }
     }
 
