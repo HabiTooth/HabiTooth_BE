@@ -2,7 +2,9 @@ package com.habitooth.backend.domain.ai.client;
 
 import com.habitooth.backend.domain.ai.dto.response.AiAnalyzeResponse;
 import com.habitooth.backend.domain.ai.dto.response.CalculusCrossCheckResult;
+import com.habitooth.backend.domain.ai.type.ToothDetectionStatus;
 import com.habitooth.backend.domain.common.type.LesionType;
+import com.habitooth.backend.domain.common.type.RiskLevel;
 import com.habitooth.backend.domain.common.type.ViewType;
 import com.habitooth.backend.global.error.CustomException;
 import com.habitooth.backend.global.error.ErrorCode;
@@ -119,9 +121,22 @@ class FastApiAiAnalysisClientTest {
         assertThat(white.getZoneScore()).isEqualTo(82.4);
         assertThat(white.getZoneValid()).isTrue();
         assertThat(white.getDetectedToothCount()).isEqualTo(4);
-        assertThat(white.getScoreVersion()).isEqualTo("2.2");
-        assertThat(white.getToothStatuses()).singleElement()
-                .satisfies(t -> assertThat(t.getToothScore()).isEqualTo(91.6));
+        assertThat(white.getScoreVersion()).isEqualTo("2.3");
+        assertThat(white.getExpectedToothCount()).isEqualTo(2);
+        assertThat(white.getCoverageRatio()).isEqualTo(0.5);
+        // 2.3: 기대 치아 전부가 오고, 미검출 치아는 NOT_DETECTED + riskLevel "UNKNOWN" (예전엔 여기서 enum 변환 예외로 분석 전체가 실패)
+        assertThat(white.getToothStatuses()).hasSize(2);
+        assertThat(white.getToothStatuses().get(0)).satisfies(t -> {
+            assertThat(t.getStatus()).isEqualTo(ToothDetectionStatus.DETECTED);
+            assertThat(t.getToothScore()).isEqualTo(91.6);
+        });
+        assertThat(white.getToothStatuses().get(1)).satisfies(t -> {
+            assertThat(t.getToothNumber()).isEqualTo(12);
+            assertThat(t.getStatus()).isEqualTo(ToothDetectionStatus.NOT_DETECTED);
+            assertThat(t.getAreaRatio()).isNull();
+            assertThat(t.getToothScore()).isNull();
+            assertThat(t.getRiskLevel()).isNull();
+        });
         assertThat(white.getIssues()).singleElement()
                 .satisfies(i -> assertThat(i.getPolygon()).hasSize(3));
         assertThat(white.getTotalCalculusRatio()).isEqualTo(1.2);
@@ -134,17 +149,30 @@ class FastApiAiAnalysisClientTest {
         assertThat(white.getOverlay().getWidth()).isEqualTo(1600);
         assertThat(white.getOverlay().getHeight()).isEqualTo(1200);
         assertThat(uv.getOverlay()).isNull();   // UV 응답(구버전 형태)에는 overlayImage 가 없다
-
-        // UV (develop 설계 유지): FastAPI 구역 점수 없음 → Spring 이 계산하도록 비워 둔다.
-        //   형광 치태는 toothStatuses(PLAQUE) + issues(confidence=null) 로, skipped 치아는 채점 제외.
+        // UV 2.3: FastAPI 가 형광 구역 점수(fluorescenceZoneScore)를 주므로 그대로 싣는다.
+        //   형광 치태는 toothStatuses(PLAQUE) + issues(confidence=null) 로. SKIPPED/NOT_DETECTED 는 상태만 남기고 점수 없음.
         //   plaqueRegions 는 FastAPI 가 이미 치석 겹침을 뺀 그대로 읽는다.
-        assertThat(uv.getZoneScore()).isNull();
-        assertThat(uv.getScoreVersion()).isNull();
+        assertThat(uv.getZoneScore()).isEqualTo(62.8);
+        assertThat(uv.getZoneValid()).isTrue();
+        assertThat(uv.getScoreVersion()).isEqualTo("2.3");
+        assertThat(uv.getDetectedToothCount()).isEqualTo(1);
+        assertThat(uv.getExpectedToothCount()).isEqualTo(3);
         assertThat(uv.getTotalPlaqueRatio()).isEqualTo(8.3);
-        assertThat(uv.getToothStatuses()).singleElement().satisfies(t -> {
+        assertThat(uv.getToothStatuses()).hasSize(3);
+        assertThat(uv.getToothStatuses().get(0)).satisfies(t -> {
             assertThat(t.getToothNumber()).isEqualTo(11);
+            assertThat(t.getStatus()).isEqualTo(ToothDetectionStatus.DETECTED);
             assertThat(t.getLesionType()).isEqualTo(LesionType.PLAQUE);
             assertThat(t.getAreaRatio()).isEqualTo(12.4);
+            assertThat(t.getToothScore()).isEqualTo(62.8);   // FastAPI 값 그대로
+            assertThat(t.getRiskLevel()).isEqualTo(RiskLevel.HIGH);
+        });
+        assertThat(uv.getToothStatuses().get(1).getStatus()).isEqualTo(ToothDetectionStatus.SKIPPED);
+        assertThat(uv.getToothStatuses().get(2)).satisfies(t -> {
+            assertThat(t.getToothNumber()).isEqualTo(21);
+            assertThat(t.getStatus()).isEqualTo(ToothDetectionStatus.NOT_DETECTED);
+            assertThat(t.getAreaRatio()).isNull();
+            assertThat(t.getRiskLevel()).isNull();
         });
         assertThat(uv.getIssues()).singleElement().satisfies(issue -> {
             assertThat(issue.getLesionType()).isEqualTo(LesionType.PLAQUE);
@@ -161,7 +189,8 @@ class FastApiAiAnalysisClientTest {
                         CalculusCrossCheckResult.ToothExclusion::getCalculusExcludedPixels)
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple(11, 120),
-                        org.assertj.core.groups.Tuple.tuple(12, 0));
+                        org.assertj.core.groups.Tuple.tuple(12, 0),
+                        org.assertj.core.groups.Tuple.tuple(21, 0));
     }
 
     @Test
@@ -267,30 +296,45 @@ class FastApiAiAnalysisClientTest {
 
     private static String whiteReportJson() {
         return "{\"code\":\"AI200\",\"message\":\"구강 분석 완료\",\"success\":true,\"result\":{"
-                + "\"sessionId\":10,\"zoneScore\":82.4,\"zoneValid\":true,\"detectedToothCount\":4,"
+                + "\"sessionId\":10,\"zone\":\"UPPER_FRONT\",\"surface\":\"INNER\","
+                + "\"zoneScore\":82.4,\"zoneValid\":true,\"detectedToothCount\":4,"
+                + "\"expectedToothCount\":2,\"coverageRatio\":0.5,"
+                + "\"zoneScoreBreakdown\":{\"expectedToothCount\":2,\"detectedToothCount\":1,\"coverageRatio\":0.5,"
+                + "\"meanScore\":82.4,\"minScore\":82.4,\"minScoreTooth\":11},"
                 + "\"overlay\":{\"image\":\"iVBORw0KGgo=\",\"width\":1600,\"height\":1200,\"format\":\"png\"},"
                 + "\"toothOverlays\":[],"
-                + "\"scoreVersion\":\"2.2\",\"summary\":{\"totalPlaqueRatio\":0.0,\"totalCalculusRatio\":1.2,"
+                + "\"scoreVersion\":\"2.3\",\"summary\":{\"totalPlaqueRatio\":0.0,\"totalCalculusRatio\":1.2,"
                 + "\"totalFluorescencePlaqueRatio\":0.0},"
-                + "\"toothStatuses\":[{\"toothNumber\":11,\"lesionType\":\"CALCULUS\",\"areaRatio\":2.8,"
-                + "\"toothScore\":91.6,\"riskLevel\":\"LOW\"}],"
+                + "\"toothStatuses\":[{\"toothNumber\":11,\"surface\":\"INNER\",\"status\":\"DETECTED\","
+                + "\"lesionType\":\"CALCULUS\",\"areaRatio\":2.8,\"toothScore\":91.6,\"riskLevel\":\"LOW\"},"
+                + "{\"toothNumber\":12,\"surface\":\"INNER\",\"status\":\"NOT_DETECTED\","
+                + "\"lesionType\":\"CALCULUS\",\"areaRatio\":null,\"toothScore\":null,\"riskLevel\":\"UNKNOWN\"}],"
                 + "\"fluorescenceToothStatuses\":[],\"demoOutputDir\":\"demo_outputs/white\"}}";
     }
 
     private static String uvReportJson() {
         return "{\"code\":\"AI200\",\"message\":\"구강 분석 완료\",\"success\":true,\"result\":{"
-                + "\"sessionId\":10,\"zoneScore\":null,\"zoneValid\":false,\"detectedToothCount\":0,"
-                + "\"scoreVersion\":\"2.2\",\"summary\":{\"totalPlaqueRatio\":0.0,\"totalCalculusRatio\":0.0,"
+                + "\"sessionId\":10,\"zone\":\"UPPER_FRONT\",\"surface\":\"INNER\","
+                + "\"zoneScore\":null,\"zoneValid\":false,\"detectedToothCount\":1,"
+                + "\"expectedToothCount\":3,\"coverageRatio\":0.333,"
+                + "\"fluorescenceZoneScore\":62.8,\"fluorescenceZoneValid\":true,"
+                + "\"scoreVersion\":\"2.3\",\"summary\":{\"totalPlaqueRatio\":0.0,\"totalCalculusRatio\":0.0,"
                 + "\"totalFluorescencePlaqueRatio\":8.3},\"toothStatuses\":[],"
                 + "\"fluorescenceToothStatuses\":" + fluorescenceTeethJson() + ",\"demoOutputDir\":null}}";
     }
 
     private static String fluorescenceTeethJson() {
-        return "[{\"areaId\":1,\"toothNumber\":11,\"plaqueRatio\":12.4,\"pixelCount\":5120,\"flaggedPixels\":635,"
+        // 2.3: DETECTED(11) / SKIPPED(12, 픽셀 부족) / NOT_DETECTED(21, 사진에 없음)
+        return "[{\"areaId\":1,\"toothNumber\":11,\"surface\":\"INNER\",\"status\":\"DETECTED\","
+                + "\"plaqueRatio\":12.4,\"pixelCount\":5120,\"flaggedPixels\":635,"
                 + "\"skipped\":false,\"plaqueRegions\":[{\"regionId\":1,\"pixelCount\":635,\"polygon\":" + polygon() + "}],"
-                + "\"calculusExcludedPixels\":120},"
-                + "{\"areaId\":2,\"toothNumber\":12,\"plaqueRatio\":0.0,\"pixelCount\":20,\"flaggedPixels\":0,"
-                + "\"skipped\":true,\"plaqueRegions\":[],\"calculusExcludedPixels\":0}]";
+                + "\"calculusExcludedPixels\":120,\"toothScore\":62.8,\"riskLevel\":\"HIGH\"},"
+                + "{\"areaId\":2,\"toothNumber\":12,\"surface\":\"INNER\",\"status\":\"SKIPPED\","
+                + "\"plaqueRatio\":0.0,\"pixelCount\":20,\"flaggedPixels\":0,"
+                + "\"skipped\":true,\"plaqueRegions\":[],\"calculusExcludedPixels\":0,\"toothScore\":null,\"riskLevel\":\"UNKNOWN\"},"
+                + "{\"areaId\":null,\"toothNumber\":21,\"surface\":\"INNER\",\"status\":\"NOT_DETECTED\","
+                + "\"plaqueRatio\":null,\"pixelCount\":0,\"flaggedPixels\":0,"
+                + "\"skipped\":true,\"plaqueRegions\":[],\"calculusExcludedPixels\":0,\"toothScore\":null,\"riskLevel\":\"UNKNOWN\"}]";
     }
 
     private static String fluorescenceJson(boolean applied, String reason) {

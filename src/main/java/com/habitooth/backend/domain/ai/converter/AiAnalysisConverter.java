@@ -12,7 +12,7 @@ import com.habitooth.backend.domain.ai.entity.AnalysisResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
 import com.habitooth.backend.domain.ai.service.ScoreCalculator;
 import com.habitooth.backend.domain.ai.type.AnalysisStatus;
-import com.habitooth.backend.domain.common.type.LightType;
+import com.habitooth.backend.domain.ai.type.ToothDetectionStatus;
 import com.habitooth.backend.domain.scan.entity.ScanImage;
 import com.habitooth.backend.global.error.ErrorCode;
 import com.habitooth.backend.global.error.handler.AiAnalysisHandler;
@@ -48,6 +48,8 @@ public class AiAnalysisConverter {
                 .zoneScore(zoneScore)
                 .zoneValid(zoneValid)
                 .detectedToothCount(response.getDetectedToothCount())
+                .expectedToothCount(response.getExpectedToothCount())
+                .coverageRatio(response.getCoverageRatio())
                 .scoreVersion(fastApiScored ? response.getScoreVersion() : ScoreCalculator.SCORE_VERSION)
                 .totalCalculusRatio(response.getTotalCalculusRatio())
                 .totalPlaqueRatio(response.getTotalPlaqueRatio())
@@ -72,16 +74,22 @@ public class AiAnalysisConverter {
     }
 
     /**
-     * 백색광 이미지이고 FastAPI 가 구역 점수 필드를 내려준 경우 그 값을 정본으로 쓴다.
-     * (scoreVersion 이 비어 있으면 FastAPI 가 점수를 계산하지 않은 응답으로 본다)
+     * FastAPI 가 구역 점수를 계산한 응답이면 그 값을 정본으로 쓴다. 클라이언트가 scoreVersion 을
+     * 채워 보낸 경우가 그것이다 — 백색광은 항상, UV 는 2.3(fluorescenceZoneScore) 부터.
+     * scoreVersion 이 비어 있으면 Spring(ScoreCalculator)이 계산한다.
      */
     public static boolean isFastApiScored(ScanImage scanImage, AiAnalyzeResponse response) {
-        boolean uv = scanImage != null && scanImage.getLightType() == LightType.UV_LIGHT;
-        return !uv && response.getScoreVersion() != null;
+        return response.getScoreVersion() != null;
     }
 
-    /** 치아 점수: FastAPI 가 준 값(백색광) 우선, 없으면(UV 형광 치태) Spring 산식. */
-    public static double toothScoreOf(ToothStatusResult result) {
+    /**
+     * 치아 점수: FastAPI 가 준 값 우선, 없으면(구버전 UV 형광 치태) Spring 산식.
+     * 미검출(NOT_DETECTED/SKIPPED) 치아는 채점 대상이 아니므로 null.
+     */
+    public static Double toothScoreOf(ToothStatusResult result) {
+        if (!ScoreCalculator.isScorable(result)) {
+            return null;
+        }
         return result.getToothScore() != null
                 ? result.getToothScore()
                 : ScoreCalculator.toothScore(result.getAreaRatio());
@@ -101,6 +109,7 @@ public class AiAnalysisConverter {
     private static AnalysisToothArea toAnalysisToothArea(ToothStatusResult result) {
         return AnalysisToothArea.builder()
                 .toothNumber(result.getToothNumber())
+                .status(result.getStatus() != null ? result.getStatus() : ToothDetectionStatus.DETECTED)
                 .templateRegionId(result.getTemplateRegionId())
                 .lesionType(result.getLesionType())
                 .areaRatio(result.getAreaRatio())

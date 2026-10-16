@@ -1,5 +1,6 @@
 package com.habitooth.backend.domain.report.dto.response;
 
+import com.habitooth.backend.domain.ai.type.ToothDetectionStatus;
 import com.habitooth.backend.domain.common.type.JawType;
 import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.common.type.RiskLevel;
@@ -32,6 +33,10 @@ public class ReportToothAreaResponse {
     @Schema(description = "촬영 구역", example = "UPPER_FRONT")
     private ViewType viewType;
     
+    @Schema(description = "검출 상태. NOT_DETECTED 는 사진에 잡히지 않은 기대 치아(재촬영 안내), "
+            + "SKIPPED 는 UV 유효 픽셀 부족. 둘 다 areaRatio/toothScore/riskLevel 이 null", example = "DETECTED")
+    private ToothDetectionStatus status;
+
     @Schema(description = "대표 병변 종류. 병변 없으면 null", example = "CALCULUS", nullable = true)
     private LesionType lesionType;
  

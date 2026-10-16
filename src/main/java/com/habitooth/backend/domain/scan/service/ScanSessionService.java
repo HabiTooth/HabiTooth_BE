@@ -145,7 +145,8 @@ public class ScanSessionService {
         Map<Integer, ToothSummary> map = new HashMap<>();
         for (AnalysisResult r : results) {
             for (AnalysisToothArea area : r.getToothAreas()) {
-                if (area.getToothNumber() == null) {
+                // 미검출(NOT_DETECTED/SKIPPED) 치아는 areaRatio 가 null 이라 0.0 으로 두면 "깨끗한 치아"로 보인다.
+                if (area.getToothNumber() == null || !area.isDetected()) {
                     continue;
                 }
                 double areaRatio = area.getAreaRatio() != null ? area.getAreaRatio() : 0.0;

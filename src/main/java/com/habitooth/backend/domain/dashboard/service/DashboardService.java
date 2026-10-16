@@ -92,8 +92,10 @@ public class DashboardService {
         ScanSession session = sessionOpt.get();
         List<AnalysisResult> results = getAnalysisResults(session.getId());
 
+        // 미검출(NOT_DETECTED/SKIPPED) 행은 분모에서 뺀다 — 넣으면 영향 비율이 실제보다 작아 보인다.
         Set<Integer> totalTeeth = results.stream()
                 .flatMap(r -> r.getToothAreas().stream())
+                .filter(AnalysisToothArea::isDetected)
                 .map(area -> area.getToothNumber())
                 .filter(n -> n != null)
                 .collect(Collectors.toSet());
@@ -106,6 +108,7 @@ public class DashboardService {
 
                 List<AnalysisToothArea> toothAreas = results.stream()
                         .flatMap(r -> r.getToothAreas().stream())
+                        .filter(AnalysisToothArea::isDetected)
                         .filter(area -> area.getLesionType() == lesionType)
                         .toList();
 
