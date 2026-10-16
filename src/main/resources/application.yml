@@ -6,5 +6,7 @@ spring:
   application:
     name: backend
 
+  jackson:
+    time-zone: Asia/Seoul   # Instant/Date 직렬화 기준.
   profiles:
     active: dev
