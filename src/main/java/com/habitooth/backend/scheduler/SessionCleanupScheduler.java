@@ -42,6 +42,7 @@ public class SessionCleanupScheduler {
             session.getImages().forEach(img -> {
                 try {
                     scanImageService.deleteFile(img.getImageUrl());
+                    scanImageService.deleteFile(img.getOverlayImageUrl());   // 오버레이는 없을 수 있다(null 이면 no-op)
                 } catch (Exception e) {
                     log.warn("Failed to delete image file: {}", img.getImageUrl(), e);
                 }

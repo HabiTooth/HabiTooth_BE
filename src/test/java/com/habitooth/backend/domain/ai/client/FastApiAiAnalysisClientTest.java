@@ -127,6 +127,14 @@ class FastApiAiAnalysisClientTest {
         assertThat(white.getTotalCalculusRatio()).isEqualTo(1.2);
         assertThat(white.getCalculusCrossCheck()).isNull();
 
+        // 결과 오버레이: report/generate 에 include_overlay 를 보내고, base64 PNG 를 디코딩해 둔다.
+        assertThat(formField(calls.get(4).body(), "include_overlay")).isEqualTo("true");
+        assertThat(white.getOverlay()).isNotNull();
+        assertThat(white.getOverlay().getPng()).containsExactly(0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A);
+        assertThat(white.getOverlay().getWidth()).isEqualTo(1600);
+        assertThat(white.getOverlay().getHeight()).isEqualTo(1200);
+        assertThat(uv.getOverlay()).isNull();   // UV 응답(구버전 형태)에는 overlayImage 가 없다
+
         // UV (develop 설계 유지): FastAPI 구역 점수 없음 → Spring 이 계산하도록 비워 둔다.
         //   형광 치태는 toothStatuses(PLAQUE) + issues(confidence=null) 로, skipped 치아는 채점 제외.
         //   plaqueRegions 는 FastAPI 가 이미 치석 겹침을 뺀 그대로 읽는다.
@@ -260,6 +268,8 @@ class FastApiAiAnalysisClientTest {
     private static String whiteReportJson() {
         return "{\"code\":\"AI200\",\"message\":\"구강 분석 완료\",\"success\":true,\"result\":{"
                 + "\"sessionId\":10,\"zoneScore\":82.4,\"zoneValid\":true,\"detectedToothCount\":4,"
+                + "\"overlay\":{\"image\":\"iVBORw0KGgo=\",\"width\":1600,\"height\":1200,\"format\":\"png\"},"
+                + "\"toothOverlays\":[],"
                 + "\"scoreVersion\":\"2.2\",\"summary\":{\"totalPlaqueRatio\":0.0,\"totalCalculusRatio\":1.2,"
                 + "\"totalFluorescencePlaqueRatio\":0.0},"
                 + "\"toothStatuses\":[{\"toothNumber\":11,\"lesionType\":\"CALCULUS\",\"areaRatio\":2.8,"

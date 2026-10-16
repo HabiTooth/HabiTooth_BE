@@ -61,10 +61,21 @@ ai:
     base-url: ${AI_SERVER_BASE_URL}
     connect-timeout-ms: 30000
     read-timeout-ms: 120000
+    include-overlay: ${AI_INCLUDE_OVERLAY:true}       # report/generate 에 결과 오버레이 PNG 요청
+    max-in-memory-size-mb: ${AI_MAX_IN_MEMORY_MB:16}  # 오버레이 PNG(base64)가 실리는 JSON 응답의 버퍼 상한
 
-# 이미지 업로드 경로 (절대경로 권장)
+# 이미지 저장소
+#   FILE_STORAGE=local : EC2 디스크(FILE_UPLOAD_DIR). 기본값.
+#   FILE_STORAGE=s3    : S3 버킷. EC2 인스턴스 역할로 인증하고 presigned URL 로만 내려준다.
+#                        사진·오버레이는 개인정보이므로 버킷에 N일 후 삭제하는 수명 주기 규칙을 둘 것.
 file:
+  storage: ${FILE_STORAGE:local}
   upload-dir: ${FILE_UPLOAD_DIR:/opt/habitooth/uploads}
+  s3:
+    bucket: ${S3_BUCKET:}
+    region: ${AWS_REGION:ap-northeast-2}
+    key-prefix: ${S3_KEY_PREFIX:}
+    presign-ttl-seconds: ${S3_PRESIGN_TTL_SECONDS:300}
 
 # LLM(EEVE) 서버 주소 설정
 llm:

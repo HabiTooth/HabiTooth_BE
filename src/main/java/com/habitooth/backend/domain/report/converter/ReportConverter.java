@@ -14,6 +14,7 @@ import com.habitooth.backend.domain.report.dto.response.ReportDetectedIssueRespo
 import com.habitooth.backend.domain.report.dto.response.ReportPolygonPoint;
 import com.habitooth.backend.domain.report.dto.response.ReportToothAreaResponse;
 import com.habitooth.backend.domain.report.dto.response.SingleImageReportResponse;
+import com.habitooth.backend.domain.scan.dto.response.ScanImageUrls;
 import com.habitooth.backend.global.error.ErrorCode;
 import com.habitooth.backend.global.error.handler.AiAnalysisHandler;
 import lombok.AccessLevel;
@@ -45,6 +46,10 @@ public class ReportConverter {
                 .teeth(toToothAreaResponses(analysisResult.getToothAreas()))
                 .issues(toDetectedIssueResponses(analysisResult.getDetectedIssues()))
                 .createdAt(analysisResult.getCreatedAt())
+                .imageFileUrl(ScanImageUrls.fileUrl(getScanImageId(analysisResult)))
+                .overlayFileUrl(analysisResult.getScanImage().getOverlayImageUrl() != null
+                        ? ScanImageUrls.overlayUrl(getScanImageId(analysisResult))
+                        : null)
                 .build();
     }
  

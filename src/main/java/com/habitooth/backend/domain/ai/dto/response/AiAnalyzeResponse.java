@@ -86,4 +86,10 @@ public class AiAnalyzeResponse {
      */
     @JsonIgnore
     private CalculusCrossCheckResult calculusCrossCheck;
+
+    /**
+     * FastAPI 가 함께 돌려준 결과 오버레이 PNG
+     */
+    @JsonIgnore
+    private OverlayImageResult overlay;
 }

@@ -8,6 +8,7 @@ import com.habitooth.backend.domain.ai.dto.response.CalculusCrossCheckResult;
 import com.habitooth.backend.domain.ai.dto.response.CaptureQualityResponse;
 import com.habitooth.backend.domain.ai.dto.response.DetectedIssueResult;
 import com.habitooth.backend.domain.ai.dto.response.MeshCoordinateResponse;
+import com.habitooth.backend.domain.ai.dto.response.OverlayImageResult;
 import com.habitooth.backend.domain.ai.dto.response.PolygonPoint;
 import com.habitooth.backend.domain.ai.dto.response.ToothAreaResult;
 import com.habitooth.backend.domain.ai.dto.response.SessionAnalysisResult;
@@ -28,12 +29,14 @@ import com.habitooth.backend.domain.scan.entity.ScanSession;
 import com.habitooth.backend.domain.scan.repository.ScanImageRepository;
 import com.habitooth.backend.domain.scan.repository.ScanSessionRepository;
 import com.habitooth.backend.domain.scan.service.ScanImageService;
+import com.habitooth.backend.domain.scan.storage.ImageStorage;
 import com.habitooth.backend.domain.user.entity.UserMissingTooth;
 import com.habitooth.backend.domain.user.repository.UserMissingToothRepository;
 import com.habitooth.backend.domain.user.repository.UserRepository;
 import com.habitooth.backend.global.error.CustomException;
 import com.habitooth.backend.global.error.ErrorCode;
 import com.habitooth.backend.global.error.handler.AiAnalysisHandler;
+import com.habitooth.backend.global.error.handler.ScanHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -96,6 +99,8 @@ class AiAnalysisServiceTest {
     private UserMissingToothRepository userMissingToothRepository;
     @Mock
     private ApplicationEventPublisher eventPublisher;
+    @Mock
+    private ImageStorage imageStorage;
 
     @InjectMocks
     private AiAnalysisService aiAnalysisService;
@@ -222,6 +227,54 @@ class AiAnalysisServiceTest {
                 USER_ID, SESSION_ID, file, ViewType.UPPER_RIGHT_MOLAR, LightType.WHITE_LIGHT))
                 .isInstanceOf(CustomException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.AI_QUALITY_CHECK_INVALID_REQUEST);
+    }
+
+    // ==================================================================
+    // analyzeSession — 결과 오버레이 저장
+    // ==================================================================
+
+    @Test
+    @DisplayName("FastAPI 가 오버레이 PNG 를 주면 저장소에 올리고 ScanImage.overlayImageUrl 에 경로를 남긴다")
+    void analyzeSession_storesOverlayWhenPresent() {
+        ScanImage white = scanImage(2L, ZONE, LightType.WHITE_LIGHT, 3200, 2400);
+        givenSession(List.of(white));
+        givenSaveAndFlushAssignsId();
+
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G'};
+        when(aiAnalysisClient.initTask("18")).thenReturn(WHITE_TASK);
+        when(aiAnalysisClient.analyzeWhite(eq(WHITE_TASK), eq(2L), any(), anyString(), eq(ZONE), eq(SESSION_ID)))
+                .thenReturn(whiteResponse(82.4, true).toBuilder()
+                        .overlay(OverlayImageResult.builder().png(png).width(1600).height(1200).build())
+                        .build());
+        when(imageStorage.store(eq(png), eq("image/png"), eq(".png"), eq("scan/10/overlay"), eq("UPPER_FRONT_WHITE_overlay")))
+                .thenReturn("/uploads/scan/10/overlay/UPPER_FRONT_WHITE_overlay_x.png");
+
+        aiAnalysisService.analyzeSession(USER_ID, SESSION_ID, null);
+
+        assertThat(white.getOverlayImageUrl()).isEqualTo("/uploads/scan/10/overlay/UPPER_FRONT_WHITE_overlay_x.png");
+        verify(scanImageRepository).save(white);
+    }
+
+    @Test
+    @DisplayName("오버레이 저장이 실패해도 분석 결과는 정상 저장된다 (오버레이는 보조 산출물)")
+    void analyzeSession_overlayStoreFailureDoesNotFailAnalysis() {
+        ScanImage white = scanImage(2L, ZONE, LightType.WHITE_LIGHT, 3200, 2400);
+        givenSession(List.of(white));
+        givenSaveAndFlushAssignsId();
+
+        when(aiAnalysisClient.initTask("18")).thenReturn(WHITE_TASK);
+        when(aiAnalysisClient.analyzeWhite(eq(WHITE_TASK), eq(2L), any(), anyString(), eq(ZONE), eq(SESSION_ID)))
+                .thenReturn(whiteResponse(82.4, true).toBuilder()
+                        .overlay(OverlayImageResult.builder().png(new byte[]{1}).build())
+                        .build());
+        when(imageStorage.store(any(byte[].class), anyString(), anyString(), anyString(), anyString()))
+                .thenThrow(new ScanHandler(ErrorCode.FILE_SAVE_FAILED));
+
+        SessionAnalysisResult result = aiAnalysisService.analyzeSession(USER_ID, SESSION_ID, null);
+
+        assertThat(result.getFailedCount()).isZero();
+        assertThat(result.getSessionScore()).isEqualTo(82.4);
+        assertThat(white.getOverlayImageUrl()).isNull();
     }
 
     // ==================================================================
