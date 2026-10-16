@@ -40,8 +40,16 @@ public class SessionZoneReportResponse {
     @Schema(description = "전체 구역 수", example = "13")
     private Integer totalZoneCount;
 
-    @Schema(description = "FDI 번호가 확정된 치아 수. 여러 구역에 걸친 같은 치아는 1개로 센다", example = "17")
+    @Schema(description = "검출된 FDI 확정 치아 수. 여러 구역에 걸친 같은 치아는 1개로 센다(미검출 행 제외)", example = "17")
     private Integer confirmedToothCount;
+
+    @Schema(description = "구역별 검출 치아 수의 합. UI 의 '확인한 치아 n / m' 의 n. 구버전 분석 결과만 있으면 null",
+            example = "17", nullable = true)
+    private Integer detectedToothCount;
+
+    @Schema(description = "구역별 기대 치아 수(핵심 시퀀스 − 결손치)의 합. UI 의 '확인한 치아 n / m' 의 m. "
+            + "FastAPI 2.3 이전 결과만 있으면 null", example = "20", nullable = true)
+    private Integer expectedToothCount;
 
     @Schema(description = "치석이 검출된 치아 수 (areaRatio > 0, 중복 제거)", example = "4")
     private Integer calculusToothCount;
@@ -93,5 +101,12 @@ public class SessionZoneReportResponse {
 
         @Schema(description = "FDI 번호가 확정된 치아 수. 백색광 결과 우선, 없으면 UV 결과", example = "5", nullable = true)
         private Integer detectedToothCount;
+
+        @Schema(description = "이 구역의 기대 치아 수(핵심 시퀀스 − 결손치). '5 / 6 확인' 의 6. 구버전 결과면 null",
+                example = "6", nullable = true)
+        private Integer expectedToothCount;
+
+        @Schema(description = "검출 / 기대 치아 비율. FastAPI 는 0.6 미만이면 구역을 무효로 본다", example = "0.833", nullable = true)
+        private Double coverageRatio;
     }
 }
