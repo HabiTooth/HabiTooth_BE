@@ -88,6 +88,12 @@ public final class ToothLocalCoordinateMapper {
         return viewType != null && OUTER_ZONES.contains(viewType) ? SurfaceType.OUTER : SurfaceType.INNER;
     }
 
+    /** {@link #surfaceTypeOf} 의 역방향: 표면 → 그 표면을 찍는 구역 집합. 치아 면별 추이 조회에 쓴다. */
+    public static Set<ViewType> zonesOf(SurfaceType surfaceType) {
+        EnumSet<ViewType> outer = EnumSet.copyOf(OUTER_ZONES);
+        return surfaceType == SurfaceType.OUTER ? outer : EnumSet.complementOf(outer);
+    }
+
     /** 반전 구역이면 u → 1 - u. v 는 그대로. */
     public static double mirrorU(double u, ViewType viewType) {
         return isMirrored(viewType) ? round3(1.0 - u) : u;

@@ -234,7 +234,7 @@ class ScoreCalculatorTest {
                     result(ViewType.OUTER_CENTER, LightType.WHITE_LIGHT, 50.0));
 
             assertThat(ScoreCalculator.sessionScore(results)).isEqualTo(65.0);
-            assertThat(ScoreCalculator.sessionScoreOrZero(results)).isEqualTo(65);
+            assertThat(ScoreCalculator.sessionScoreOrZero(results)).isEqualTo(65.0);
         }
 
         @Test

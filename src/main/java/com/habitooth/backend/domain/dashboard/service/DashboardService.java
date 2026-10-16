@@ -40,12 +40,12 @@ public class DashboardService {
         }
 
         ScanSession current = recentTwo.get(0);
-        int currentScore = calcAvgScore(getAnalysisResults(current.getId()));
+        double currentScore = calcAvgScore(getAnalysisResults(current.getId()));
 
-        Integer scoreDiff = null;
+        Double scoreDiff = null;
         if (recentTwo.size() == 2) {
-            int previousScore = calcAvgScore(getAnalysisResults(recentTwo.get(1).getId()));
-            scoreDiff = currentScore - previousScore;
+            double previousScore = calcAvgScore(getAnalysisResults(recentTwo.get(1).getId()));
+            scoreDiff = ScoreCalculator.round1(currentScore - previousScore);
         }
 
         return DashboardScoreResponse.builder()
@@ -148,7 +148,7 @@ public class DashboardService {
                 return analysisResultRepository.findLatestSuccessBySessionId(sessionId);
         }
 
-        private int calcAvgScore(List<AnalysisResult> results) {
+        private double calcAvgScore(List<AnalysisResult> results) {
                 // 구역 단순 평균 — POST /analyze, 리포트, 히스토리와 같은 산식.
                 return ScoreCalculator.sessionScoreOrZero(results);
         }

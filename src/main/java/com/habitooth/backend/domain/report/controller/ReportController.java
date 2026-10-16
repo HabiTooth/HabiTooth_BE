@@ -4,6 +4,7 @@ import com.habitooth.backend.domain.ai.dto.response.MeshCoordinateResponse;
 import com.habitooth.backend.domain.ai.service.AiAnalysisService;
 import com.habitooth.backend.domain.llm.dto.response.LlmReportResponse;
 import com.habitooth.backend.domain.llm.service.LlmReportService;
+import com.habitooth.backend.domain.report.dto.response.SessionZoneReportResponse;
 import com.habitooth.backend.domain.report.dto.response.SingleImageReportResponse;
 import com.habitooth.backend.domain.report.service.ReportService;
 import com.habitooth.backend.domain.scan.dto.response.SessionReportResponse;
@@ -76,6 +77,21 @@ public class ReportController {
     ) {
         SessionReportResponse response = reportService.getSessionSimpleReport(userDetails.getUserId(), sessionId);
         return ApiResponse.success(response);
+    }
+
+    @Operation(
+            summary = "세션 구역 리포트 조회 (종합 점수 + 13구역 그리드)",
+            description = "13구역 전부를 반환합니다. 촬영하지 않은 구역은 captured=false, 분석이 실패했거나 무효인 구역은 zoneScore=null 입니다. "
+                    + "zoneScore 는 백색광(치석)·UV(치태) 점수를 합성한 값이고 calculusZoneScore/plaqueZoneScore 로 합성 전 값을 따로 줍니다. "
+                    + "sessionScore 는 유효 구역 zoneScore 의 단순 평균(소수 1자리)이며, 구역별 whiteScanImageId/uvScanImageId 로 "
+                    + "구역 상세 리포트(/reports/scan-images/{scanImageId})를 이어서 조회할 수 있습니다."
+    )
+    @GetMapping("/scan-sessions/{sessionId}/zones")
+    public ApiResponse<SessionZoneReportResponse> getSessionZoneReport(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
+            @PathVariable Long sessionId
+    ) {
+        return ApiResponse.success(reportService.getSessionZoneReport(userDetails.getUserId(), sessionId));
     }
 
     @Operation(

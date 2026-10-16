@@ -11,7 +11,7 @@ import java.time.LocalDate;
 public class HistoryListItem {
     private Long sessionId;
     private LocalDate date;
-    private Integer score;
+    private Double score;
     private RiskLevel plaqueRiskLevel;
     private RiskLevel calculusRiskLevel;
 }
