@@ -3,6 +3,7 @@ package com.habitooth.backend.domain.report.service;
 import com.habitooth.backend.domain.ai.entity.AnalysisResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
 import com.habitooth.backend.domain.ai.repository.AnalysisResultRepository;
+import com.habitooth.backend.domain.ai.type.ToothDetectionStatus;
 import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.common.type.LightType;
 import com.habitooth.backend.domain.common.type.SurfaceType;
@@ -86,13 +87,14 @@ class ReportServiceTest {
             when(scanImageRepository.findAllByScanSessionId(SESSION_ID))
                     .thenReturn(List.of(lowerWhite, lowerUv, outerWhite, upperWhite));
             when(analysisResultRepository.findLatestSuccessBySessionId(SESSION_ID)).thenReturn(List.of(
-                    result(lowerWhite, 80.0, 5,
+                    result(lowerWhite, 80.0, 5, 6,
                             tooth(31, LesionType.CALCULUS, 5.0),
-                            tooth(41, LesionType.CALCULUS, 0.0)),
-                    result(lowerUv, 60.0, 4,
+                            tooth(41, LesionType.CALCULUS, 0.0),
+                            notDetected(32, LesionType.CALCULUS)),   // 2.3: 미검출 치아도 행으로 온다
+                    result(lowerUv, 60.0, 4, 6,
                             tooth(31, LesionType.PLAQUE, 10.0),
                             tooth(41, LesionType.PLAQUE, 3.0)),
-                    result(outerWhite, 90.0, 6,
+                    result(outerWhite, 90.0, 6, 8,
                             tooth(11, LesionType.CALCULUS, 0.0))
             ));
 
@@ -104,7 +106,9 @@ class ReportServiceTest {
             assertThat(response.getCapturedZoneCount()).isEqualTo(3);   // 두 광원으로 찍은 LOWER_FRONT 도 1
             assertThat(response.getValidZoneCount()).isEqualTo(2);      // UPPER_FRONT 는 결과 없음
             assertThat(response.getSessionScore()).isEqualTo(73.0);     // (56 + 90) / 2
-            assertThat(response.getConfirmedToothCount()).isEqualTo(3); // 31, 41, 11
+            assertThat(response.getConfirmedToothCount()).isEqualTo(3); // 31, 41, 11 (미검출 32 제외)
+            assertThat(response.getDetectedToothCount()).isEqualTo(11);  // 5 + 6 (백색광 값, UV 4 는 무시)
+            assertThat(response.getExpectedToothCount()).isEqualTo(14);  // 6 + 8
             assertThat(response.getCalculusToothCount()).isEqualTo(1);  // 31 (41, 11 은 areaRatio 0)
             assertThat(response.getPlaqueToothCount()).isEqualTo(2);    // 31, 41
 
@@ -124,6 +128,8 @@ class ReportServiceTest {
             assertThat(lowerFront.getCalculusZoneScore()).isEqualTo(80.0);
             assertThat(lowerFront.getPlaqueZoneScore()).isEqualTo(60.0);
             assertThat(lowerFront.getDetectedToothCount()).isEqualTo(5);  // 백색광 값 우선
+            assertThat(lowerFront.getExpectedToothCount()).isEqualTo(6);
+            assertThat(lowerFront.getCoverageRatio()).isEqualTo(0.833);
 
             SessionZoneReportResponse.ZoneReport outerCenter = zones.get(ViewType.OUTER_CENTER);
             assertThat(outerCenter.getSurfaceType()).isEqualTo(SurfaceType.OUTER);
@@ -137,6 +143,7 @@ class ReportServiceTest {
             assertThat(upperFront.getZoneScore()).isNull();
             assertThat(upperFront.getZoneValid()).isFalse();
             assertThat(upperFront.getDetectedToothCount()).isNull();
+            assertThat(upperFront.getExpectedToothCount()).isNull();
 
             SessionZoneReportResponse.ZoneReport notCaptured = zones.get(ViewType.UPPER_LEFT_MOLAR);
             assertThat(notCaptured.getCaptured()).isFalse();
@@ -161,6 +168,8 @@ class ReportServiceTest {
             assertThat(response.getValidZoneCount()).isZero();
             assertThat(response.getCapturedZoneCount()).isEqualTo(1);
             assertThat(response.getConfirmedToothCount()).isZero();
+            assertThat(response.getDetectedToothCount()).isNull();
+            assertThat(response.getExpectedToothCount()).isNull();
             assertThat(response.getZones()).hasSize(13)
                     .allSatisfy(zone -> assertThat(zone.getZoneScore()).isNull());
         }
@@ -183,13 +192,27 @@ class ReportServiceTest {
     }
 
     private static AnalysisResult result(ScanImage image, Double zoneScore, Integer detectedToothCount,
-                                         AnalysisToothArea... teeth) {
+                                         Integer expectedToothCount, AnalysisToothArea... teeth) {
+        Double coverage = expectedToothCount == null || detectedToothCount == null
+                ? null
+                : Math.round(detectedToothCount * 1000.0 / expectedToothCount) / 1000.0;
         return AnalysisResult.builder()
                 .scanImage(image)
                 .viewType(image.getViewType())
                 .zoneScore(zoneScore)
                 .detectedToothCount(detectedToothCount)
+                .expectedToothCount(expectedToothCount)
+                .coverageRatio(coverage)
                 .toothAreas(new ArrayList<>(List.of(teeth)))
+                .build();
+    }
+
+    /** 2.3: 사진에 잡히지 않은 기대 치아. areaRatio/toothScore/riskLevel 없음. */
+    private static AnalysisToothArea notDetected(int fdi, LesionType lesionType) {
+        return AnalysisToothArea.builder()
+                .toothNumber(fdi)
+                .status(ToothDetectionStatus.NOT_DETECTED)
+                .lesionType(lesionType)
                 .build();
     }
 
