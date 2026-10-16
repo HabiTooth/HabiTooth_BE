@@ -14,6 +14,7 @@ import com.habitooth.backend.domain.ai.repository.AnalysisDetectedIssueRepositor
 import com.habitooth.backend.domain.ai.repository.AnalysisResultRepository;
 import com.habitooth.backend.domain.ai.repository.AnalysisToothAreaRepository;
 import com.habitooth.backend.domain.ai.type.AnalysisStatus;
+import com.habitooth.backend.domain.ai.type.ToothDetectionStatus;
 import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.common.type.LightType;
 import com.habitooth.backend.domain.common.type.ScanSessionStatus;
@@ -252,7 +253,7 @@ public class AiAnalysisService {
 
                     // 책임 경계:
                     //   백색광 — FastAPI(report.zoneScore/zoneValid/scoreVersion) 값이 정본. 재계산하지 않는다.
-                    //   UV    — FastAPI 가 구역 점수를 주지 않으므로(null) 형광 치태 비율로 Spring 이 계산한다.
+                    //   UV    — 2.3 부터는 FastAPI(fluorescenceZoneScore) 값, 구버전은 Spring 이 형광 치태 비율로 계산.
                     //   두 광원의 합성(combineZoneScore)은 루프가 끝난 뒤 Spring 이 한다.
                     boolean fastApiScored = AiAnalysisConverter.isFastApiScored(image, analyzeResponse);
                     Double zoneScoreValue = fastApiScored
@@ -272,6 +273,8 @@ public class AiAnalysisService {
                                     .zoneScore(zoneScoreValue)
                                     .zoneValid(zoneValid)
                                     .detectedToothCount(analyzeResponse.getDetectedToothCount())
+                                    .expectedToothCount(analyzeResponse.getExpectedToothCount())
+                                    .coverageRatio(analyzeResponse.getCoverageRatio())
                                     .scoreVersion(scoreVersion)
                                     // 🆕 FastAPI report.summary 값을 그대로 영속화 — 이전에는
                                     //    로그로만 찍고 버려져서, 나중에 히스토리 조회 시 매번
@@ -388,6 +391,8 @@ public class AiAnalysisService {
                     AnalysisToothArea.builder()
                             .analysisResult(result)
                             .toothNumber(tooth.getToothNumber())
+                            // 2.3: 미검출 치아도 행으로 남긴다(리포트의 "미검출" 표시용). 채점·집계는 DETECTED 만.
+                            .status(tooth.getStatus() != null ? tooth.getStatus() : ToothDetectionStatus.DETECTED)
                             .templateRegionId(tooth.getTemplateRegionId())
                             .lesionType(tooth.getLesionType())
                             .areaRatio(tooth.getAreaRatio())

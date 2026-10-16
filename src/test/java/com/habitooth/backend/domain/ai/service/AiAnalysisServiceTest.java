@@ -18,6 +18,7 @@ import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
 import com.habitooth.backend.domain.ai.repository.AnalysisDetectedIssueRepository;
 import com.habitooth.backend.domain.ai.repository.AnalysisResultRepository;
 import com.habitooth.backend.domain.ai.repository.AnalysisToothAreaRepository;
+import com.habitooth.backend.domain.ai.type.ToothDetectionStatus;
 import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.common.type.LightType;
 import com.habitooth.backend.domain.common.type.RiskLevel;
@@ -394,6 +395,65 @@ class AiAnalysisServiceTest {
                     assertThat(issue.getPolygon().get(0).getX()).isEqualTo(0.5);
                     assertThat(issue.getPolygon().get(0).getY()).isEqualTo(0.5);
                 }));
+    }
+
+    @Test
+    @DisplayName("2.3 응답: 미검출 치아는 NOT_DETECTED 로 저장되고 점수 없음, UV 구역 점수는 FastAPI 값을 그대로 저장")
+    void analyzeSession_v23_storesNotDetectedAndFastApiUvScore() {
+        ScanImage white = scanImage(2L, ZONE, LightType.WHITE_LIGHT, 1280, 960);
+        ScanImage uv = scanImage(1L, ZONE, LightType.UV_LIGHT, 1280, 960);
+        givenSession(List.of(white, uv));
+        givenSaveAndFlushAssignsId();
+
+        AiAnalyzeResponse whiteV23 = whiteResponse(82.4, true).toBuilder()
+                .expectedToothCount(2)
+                .coverageRatio(0.5)
+                .toothStatuses(List.of(
+                        ToothStatusResult.builder().toothNumber(11).status(ToothDetectionStatus.DETECTED)
+                                .lesionType(LesionType.CALCULUS).areaRatio(2.8).toothScore(90.0).riskLevel(RiskLevel.LOW).build(),
+                        ToothStatusResult.builder().toothNumber(12).status(ToothDetectionStatus.NOT_DETECTED)
+                                .lesionType(LesionType.CALCULUS).build()))
+                .build();
+        // 2.3 UV: 클라이언트가 fluorescenceZoneScore 를 zoneScore 에 싣고 scoreVersion 을 채워 보낸다.
+        AiAnalyzeResponse uvV23 = uvResponse(null).toBuilder()
+                .zoneScore(62.8).zoneValid(true).scoreVersion("2.3")
+                .toothStatuses(List.of(
+                        ToothStatusResult.builder().toothNumber(11).status(ToothDetectionStatus.DETECTED)
+                                .lesionType(LesionType.PLAQUE).areaRatio(12.4).toothScore(62.8).riskLevel(RiskLevel.HIGH).build(),
+                        ToothStatusResult.builder().toothNumber(12).status(ToothDetectionStatus.SKIPPED)
+                                .lesionType(LesionType.PLAQUE).build()))
+                .build();
+
+        when(aiAnalysisClient.initTask("18")).thenReturn(WHITE_TASK, UV_TASK);
+        when(aiAnalysisClient.analyzeWhite(eq(WHITE_TASK), eq(2L), any(), anyString(), eq(ZONE), eq(SESSION_ID)))
+                .thenReturn(whiteV23);
+        when(aiAnalysisClient.analyzeUv(eq(UV_TASK), eq(1L), any(), anyString(), eq(ZONE), eq(SESSION_ID), eq(WHITE_TASK)))
+                .thenReturn(uvV23);
+
+        SessionAnalysisResult result = aiAnalysisService.analyzeSession(USER_ID, SESSION_ID, null);
+
+        // 치석 82.4 + 치태 62.8(FastAPI, Spring 재계산 아님) → 100 - (17.6 + 0.6 × 37.2) = 60.08 → 60.1
+        assertThat(result.getSessionScore()).isEqualTo(60.1);
+
+        ArgumentCaptor<AnalysisResult> saved = ArgumentCaptor.forClass(AnalysisResult.class);
+        verify(analysisResultRepository, times(2)).saveAndFlush(saved.capture());
+        AnalysisResult whiteSaved = saved.getAllValues().get(0);
+        AnalysisResult uvSaved = saved.getAllValues().get(1);
+        assertThat(whiteSaved.getExpectedToothCount()).isEqualTo(2);
+        assertThat(whiteSaved.getCoverageRatio()).isEqualTo(0.5);
+        assertThat(uvSaved.getZoneScore()).isEqualTo(62.8);
+        assertThat(uvSaved.getZoneValid()).isTrue();
+        assertThat(uvSaved.getScoreVersion()).isEqualTo("2.3");
+
+        ArgumentCaptor<AnalysisToothArea> areas = ArgumentCaptor.forClass(AnalysisToothArea.class);
+        verify(analysisToothAreaRepository, times(4)).save(areas.capture());
+        assertThat(areas.getAllValues())
+                .extracting(AnalysisToothArea::getToothNumber, AnalysisToothArea::getStatus, AnalysisToothArea::getToothScore)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(11, ToothDetectionStatus.DETECTED, 90.0),
+                        org.assertj.core.groups.Tuple.tuple(12, ToothDetectionStatus.NOT_DETECTED, null),
+                        org.assertj.core.groups.Tuple.tuple(11, ToothDetectionStatus.DETECTED, 62.8),
+                        org.assertj.core.groups.Tuple.tuple(12, ToothDetectionStatus.SKIPPED, null));
     }
 
     @Test

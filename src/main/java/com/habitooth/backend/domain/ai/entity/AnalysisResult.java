@@ -56,6 +56,12 @@ public class AnalysisResult extends BaseEntity {
     /** FDI 번호가 실제로 부여되어 채점에 포함된 치아 수 (번호 미부여 검출 제외) */
     private Integer detectedToothCount;
 
+    /** 구역의 기대 치아 수(핵심 시퀀스 − 결손치). FastAPI 2.3 부터. 구버전 결과는 null */
+    private Integer expectedToothCount;
+
+    /** detectedToothCount / expectedToothCount. FastAPI 는 0.6 미만이면 구역을 무효로 본다 */
+    private Double coverageRatio;
+
     /** 점수 산식 버전. DAMAGE_K 변경 시 과거 점수와 구분하기 위함 */
     @Column(length = 10)
     private String scoreVersion;

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.habitooth.backend.domain.ai.entity.AnalysisDetectedIssue;
 import com.habitooth.backend.domain.ai.entity.AnalysisResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
+import com.habitooth.backend.domain.ai.type.ToothDetectionStatus;
 import com.habitooth.backend.domain.common.type.JawType;
 import com.habitooth.backend.domain.ai.service.ToothLocalCoordinateMapper;
 import com.habitooth.backend.domain.common.type.SurfaceType;
@@ -70,6 +71,7 @@ public class ReportConverter {
         return ReportToothAreaResponse.builder()
                 .areaId(toothArea.getAreaId())
                 .toothNumber(toothArea.getToothNumber())
+                .status(toothArea.getStatus() != null ? toothArea.getStatus() : ToothDetectionStatus.DETECTED)
                 .templateRegionId(toothArea.getTemplateRegionId())
                 .jawType(deriveJawType(toothArea.getToothNumber()))
                 .surfaceType(deriveSurfaceType(viewType))
