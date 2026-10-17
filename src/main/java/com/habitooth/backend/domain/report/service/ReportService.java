@@ -87,7 +87,7 @@ public class ReportService {
         }
 
         // 종합 점수 = 구역 단순 평균 (POST /analyze 의 sessionScore 와 동일 산식). 유효 구역 없으면 0.
-        double totalScore = ScoreCalculator.sessionScoreOrZero(results);
+        int totalScore = ScoreCalculator.sessionScoreOrZero(results);
 
         return SessionReportResponse.builder()
                 .sessionId(sessionId)
@@ -143,10 +143,10 @@ public class ReportService {
                     .lightTypes(zoneImages.stream().map(ScanImage::getLightType).distinct().toList())
                     .whiteScanImageId(imageIdOf(zoneImages, LightType.WHITE_LIGHT))
                     .uvScanImageId(imageIdOf(zoneImages, LightType.UV_LIGHT))
-                    .zoneScore(zoneScore)
+                    .zoneScore(ScoreCalculator.roundScore(zoneScore))
                     .zoneValid(zoneScore != null)
-                    .calculusZoneScore(byLesion.get(LesionType.CALCULUS))
-                    .plaqueZoneScore(byLesion.get(LesionType.PLAQUE))
+                    .calculusZoneScore(ScoreCalculator.roundScore(byLesion.get(LesionType.CALCULUS)))
+                    .plaqueZoneScore(ScoreCalculator.roundScore(byLesion.get(LesionType.PLAQUE)))
                     .detectedToothCount(countSource == null ? null : countSource.getDetectedToothCount())
                     .expectedToothCount(countSource == null ? null : countSource.getExpectedToothCount())
                     .coverageRatio(countSource == null ? null : countSource.getCoverageRatio())
@@ -160,7 +160,7 @@ public class ReportService {
         return SessionZoneReportResponse.builder()
                 .sessionId(sessionId)
                 .scannedAt(session.getStartedAt())
-                .sessionScore(ScoreCalculator.sessionScore(combinedScores))
+                .sessionScore(ScoreCalculator.roundScore(ScoreCalculator.sessionScore(combinedScores)))
                 .validZoneCount(combinedScores.size())
                 .capturedZoneCount(imagesByZone.size())
                 .totalZoneCount(ViewType.values().length)

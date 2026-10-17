@@ -13,8 +13,8 @@ public class SessionReportResponse {
     @Schema(description = "촬영 세션 ID", example = "1")
     private Long sessionId;
 
-    @Schema(description = "세션 종합 점수 (100점 만점, 소수 1자리). 유효 구역이 없으면 0.0", example = "82.6")
-    private Double totalScore;
+    @Schema(description = "세션 종합 점수 (100점 만점, 정수). 유효 구역이 없으면 0", example = "83")
+    private Integer totalScore;
 
     @Schema(description = "전체 치아 대비 병변 통계 요약")
     private ReportSummary summary;

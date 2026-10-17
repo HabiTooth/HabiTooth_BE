@@ -1,6 +1,7 @@
 package com.habitooth.backend.domain.ai.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.habitooth.backend.domain.common.type.ViewType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
@@ -47,13 +48,24 @@ public class AiAnalyzeResponse {
     @JsonIgnore
     private Integer totalScore;
 
+    /**
+     * 구역 점수 원본(소수). 치석·치태 합성과 세션 평균 계산에 그대로 쓰이므로 내부에서는 소수를 유지하고,
+     * JSON 에는 {@link #getZoneScoreForApi()} 가 정수로 내보낸다.
+     */
+    @JsonIgnore
+    private Double zoneScore;
+
+    @JsonProperty("zoneScore")
     @Schema(
-            description = "구역 점수. 백색광 이미지는 FastAPI(report.zoneScore) 값 그대로, "
-                    + "UV 이미지는 형광 치태 비율로 Spring 이 계산한 값. 점수를 산출하지 못하면 null",
-            example = "71.7",
+            name = "zoneScore",
+            description = "구역 점수(정수). 백색광 이미지는 FastAPI(report.zoneScore) 값, "
+                    + "UV 이미지는 2.3 이면 FastAPI 값·구버전이면 Spring 계산값. 점수를 산출하지 못하면 null",
+            example = "72",
             nullable = true
     )
-    private Double zoneScore;
+    public Integer getZoneScoreForApi() {
+        return zoneScore == null ? null : (int) Math.round(zoneScore);
+    }
 
     @Schema(description = "구역 점수 유효 여부 (FDI 확정 치아 3개 이상)", example = "true")
     private Boolean zoneValid;

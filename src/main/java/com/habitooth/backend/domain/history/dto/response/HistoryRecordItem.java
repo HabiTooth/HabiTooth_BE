@@ -13,6 +13,6 @@ public class HistoryRecordItem {
     private Long sessionId;
     private LocalDate date;
     private LocalTime time;
-    private Double score;
+    private Integer score;
     private RiskLevel riskLevel;
 }

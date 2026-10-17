@@ -138,7 +138,7 @@ public class ScanSessionService {
         //   POST /analyze 의 sessionScore 와 동일 산식이라 두 API 값이 일치한다.
         //   ⚠️ 한 구역을 백색광(치석)·UV(치태)로 찍으면 결과 행이 2개다. viewType 을 키로
         //      바로 덮어쓰면 한쪽 광원이 통째로 사라지므로 반드시 combineZoneScores 로 합친다.
-        double avgScore = ScoreCalculator.sessionScoreOrZero(results);
+        int avgScore = ScoreCalculator.sessionScoreOrZero(results);
 
         // toothSummaries: 치아 상태 정본인 AnalysisToothArea 기준. confidence 는 쓰지 않는다.
         //   FDI 번호별로 병합하며, 여러 구역에 걸친 같은 치아는 areaRatio 최댓값을 취한다.

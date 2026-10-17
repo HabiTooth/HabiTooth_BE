@@ -25,8 +25,8 @@ public class ToothTrendItem {
     @Schema(description = "치아 면적 대비 병변 면적 비율(%)", example = "12.1")
     private Double areaRatio;
 
-    @Schema(description = "치아 점수 (100 − 3 × areaRatio)", example = "63.7")
-    private Double toothScore;
+    @Schema(description = "치아 점수 (100 − 3 × areaRatio), 정수", example = "64")
+    private Integer toothScore;
 
     @Schema(description = "위험 단계", example = "HIGH")
     private RiskLevel riskLevel;

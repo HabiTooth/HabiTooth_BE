@@ -93,7 +93,7 @@ class HistoryServiceTest {
                 .extracting("sessionId")
                 .containsExactly(13L, 5L);
         assertThat(response.getItems().get(0).getDate()).isEqualTo(LocalDate.now());
-        assertThat(response.getItems().get(0).getScore()).isEqualTo(90.0);
+        assertThat(response.getItems().get(0).getScore()).isEqualTo(90);
     }
 
     @Test
@@ -130,8 +130,8 @@ class HistoryServiceTest {
         HistoryTodayResponse response = historyService.getToday(USER_ID);
 
         assertThat(response.getSessionId()).isEqualTo(13L);
-        assertThat(response.getScore()).isEqualTo(82.6);     // 정수로 반올림하지 않는다
-        assertThat(response.getScoreDiff()).isEqualTo(2.1);  // 82.6 - 80.5(어제), 부동소수 오차 없이 소수 1자리
+        assertThat(response.getScore()).isEqualTo(83);     // 82.6 → 반올림
+        assertThat(response.getScoreDiff()).isEqualTo(2);  // 83 - 81(어제 80.5 → 81). 정수끼리 빼므로 부동소수 꼬리가 없다
     }
 
     @Test
@@ -148,11 +148,11 @@ class HistoryServiceTest {
         List<ZoneScoreTrendItem> items = historyService.getZoneTrend(USER_ID, ViewType.LOWER_FRONT, 4);
 
         assertThat(items).extracting("sessionId").containsExactly(5L, 13L);
-        assertThat(items.get(0).getZoneScore()).isEqualTo(70.0);
+        assertThat(items.get(0).getZoneScore()).isEqualTo(70);
         assertThat(items.get(0).getPlaqueZoneScore()).isNull();
-        assertThat(items.get(1).getZoneScore()).isEqualTo(56.0);          // 100 - 20 - 0.6 × 40
-        assertThat(items.get(1).getCalculusZoneScore()).isEqualTo(80.0);
-        assertThat(items.get(1).getPlaqueZoneScore()).isEqualTo(60.0);
+        assertThat(items.get(1).getZoneScore()).isEqualTo(56);          // 100 - 20 - 0.6 × 40
+        assertThat(items.get(1).getCalculusZoneScore()).isEqualTo(80);
+        assertThat(items.get(1).getPlaqueZoneScore()).isEqualTo(60);
     }
 
     @Test
@@ -192,7 +192,7 @@ class HistoryServiceTest {
         assertThat(items.get(0).getAreaRatio()).isEqualTo(15.8);
         assertThat(items.get(1).getViewType()).isEqualTo(ViewType.LOWER_RIGHT_PREMOLAR);
         assertThat(items.get(1).getAreaRatio()).isEqualTo(12.1);
-        assertThat(items.get(1).getToothScore()).isEqualTo(63.7);   // 100 - 3 × 12.1
+        assertThat(items.get(1).getToothScore()).isEqualTo(64);     // 100 - 3 × 12.1 = 63.7 → 반올림
         assertThat(items.get(1).getRiskLevel()).isEqualTo(RiskLevel.HIGH);
     }
 

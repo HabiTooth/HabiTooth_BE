@@ -105,7 +105,7 @@ class ReportServiceTest {
             assertThat(response.getTotalZoneCount()).isEqualTo(13);
             assertThat(response.getCapturedZoneCount()).isEqualTo(3);   // 두 광원으로 찍은 LOWER_FRONT 도 1
             assertThat(response.getValidZoneCount()).isEqualTo(2);      // UPPER_FRONT 는 결과 없음
-            assertThat(response.getSessionScore()).isEqualTo(73.0);     // (56 + 90) / 2
+            assertThat(response.getSessionScore()).isEqualTo(73);       // (56 + 90) / 2
             assertThat(response.getConfirmedToothCount()).isEqualTo(3); // 31, 41, 11 (미검출 32 제외)
             assertThat(response.getDetectedToothCount()).isEqualTo(11);  // 5 + 6 (백색광 값, UV 4 는 무시)
             assertThat(response.getExpectedToothCount()).isEqualTo(14);  // 6 + 8
@@ -123,17 +123,17 @@ class ReportServiceTest {
             assertThat(lowerFront.getLightTypes()).containsExactly(LightType.WHITE_LIGHT, LightType.UV_LIGHT);
             assertThat(lowerFront.getWhiteScanImageId()).isEqualTo(301L);
             assertThat(lowerFront.getUvScanImageId()).isEqualTo(302L);
-            assertThat(lowerFront.getZoneScore()).isEqualTo(56.0);        // 100 - 20 - 0.6 × 40
+            assertThat(lowerFront.getZoneScore()).isEqualTo(56);          // 100 - 20 - 0.6 × 40
             assertThat(lowerFront.getZoneValid()).isTrue();
-            assertThat(lowerFront.getCalculusZoneScore()).isEqualTo(80.0);
-            assertThat(lowerFront.getPlaqueZoneScore()).isEqualTo(60.0);
+            assertThat(lowerFront.getCalculusZoneScore()).isEqualTo(80);
+            assertThat(lowerFront.getPlaqueZoneScore()).isEqualTo(60);
             assertThat(lowerFront.getDetectedToothCount()).isEqualTo(5);  // 백색광 값 우선
             assertThat(lowerFront.getExpectedToothCount()).isEqualTo(6);
             assertThat(lowerFront.getCoverageRatio()).isEqualTo(0.833);
 
             SessionZoneReportResponse.ZoneReport outerCenter = zones.get(ViewType.OUTER_CENTER);
             assertThat(outerCenter.getSurfaceType()).isEqualTo(SurfaceType.OUTER);
-            assertThat(outerCenter.getZoneScore()).isEqualTo(90.0);
+            assertThat(outerCenter.getZoneScore()).isEqualTo(90);
             assertThat(outerCenter.getPlaqueZoneScore()).isNull();
             assertThat(outerCenter.getUvScanImageId()).isNull();
 

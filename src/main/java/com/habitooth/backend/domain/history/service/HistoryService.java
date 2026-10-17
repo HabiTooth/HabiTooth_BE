@@ -59,13 +59,13 @@ public class HistoryService {
 
         ScanSession current = recentDays.get(0);
         List<AnalysisResult> currentResults = getAnalysisResults(current.getId());
-        double currentScore = calcAvgScore(currentResults);
+        int currentScore = calcAvgScore(currentResults);
         RiskLevel riskLevel = calcMaxRiskLevel(currentResults);
 
-        Double scoreDiff = null;
+        Integer scoreDiff = null;
         if (recentDays.size() >= 2) {
-            double previousScore = calcAvgScore(getAnalysisResults(recentDays.get(1).getId()));
-            scoreDiff = ScoreCalculator.round1(currentScore - previousScore);
+            int previousScore = calcAvgScore(getAnalysisResults(recentDays.get(1).getId()));
+            scoreDiff = currentScore - previousScore;
         }
 
         return HistoryTodayResponse.builder()
@@ -86,7 +86,7 @@ public class HistoryService {
 
         List<HistoryScoreTrendItem> items = new ArrayList<>();
         for (ScanSession session : recent4) {
-            double score = calcAvgScore(getAnalysisResults(session.getId()));
+            int score = calcAvgScore(getAnalysisResults(session.getId()));
             items.add(HistoryScoreTrendItem.builder()
                     .sessionId(session.getId())
                     .date(session.getStartedAt().toLocalDate())
@@ -129,7 +129,7 @@ public class HistoryService {
         List<HistoryListItem> filtered = new ArrayList<>();
         for (ScanSession session : sessions) {
             List<AnalysisResult> results = getAnalysisResults(session.getId());
-            double score = calcAvgScore(results);
+            int score = calcAvgScore(results);
             if (!scoreFilter.matches(score)) continue;
 
             filtered.add(HistoryListItem.builder()
@@ -190,9 +190,9 @@ public class HistoryService {
             items.add(ZoneScoreTrendItem.builder()
                     .sessionId(session.getId())
                     .date(date)
-                    .zoneScore(zoneScore)
-                    .calculusZoneScore(byLesion.get(LesionType.CALCULUS))
-                    .plaqueZoneScore(byLesion.get(LesionType.PLAQUE))
+                    .zoneScore(ScoreCalculator.roundScore(zoneScore))
+                    .calculusZoneScore(ScoreCalculator.roundScore(byLesion.get(LesionType.CALCULUS)))
+                    .plaqueZoneScore(ScoreCalculator.roundScore(byLesion.get(LesionType.PLAQUE)))
                     .build());
             if (items.size() >= cappedLimit) {
                 break;
@@ -235,9 +235,9 @@ public class HistoryService {
                     .date(date)
                     .viewType(area.getAnalysisResult().getViewType())
                     .areaRatio(areaRatioOf(area))
-                    .toothScore(area.getToothScore() != null
+                    .toothScore(ScoreCalculator.roundScore(area.getToothScore() != null
                             ? area.getToothScore()
-                            : ScoreCalculator.toothScore(area.getAreaRatio()))
+                            : ScoreCalculator.toothScore(area.getAreaRatio())))
                     .riskLevel(area.getRiskLevel())
                     .build());
             if (items.size() >= cappedLimit) {
@@ -284,7 +284,7 @@ public class HistoryService {
         return analysisResultRepository.findLatestSuccessBySessionId(sessionId);
     }
 
-    private double calcAvgScore(List<AnalysisResult> results) {
+    private int calcAvgScore(List<AnalysisResult> results) {
         // 구역 단순 평균 — POST /analyze, 리포트, 대시보드와 같은 산식. 무효 구역(zoneScore=null) 제외.
         return ScoreCalculator.sessionScoreOrZero(results);
     }
