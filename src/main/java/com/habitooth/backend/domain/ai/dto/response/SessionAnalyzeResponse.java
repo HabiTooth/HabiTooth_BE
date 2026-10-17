@@ -1,5 +1,6 @@
 package com.habitooth.backend.domain.ai.dto.response;
 
+import com.habitooth.backend.domain.ai.service.ScoreCalculator;
 import com.habitooth.backend.domain.common.type.ViewType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
@@ -22,7 +23,7 @@ public class SessionAnalyzeResponse {
             example = "78.5",
             nullable = true
     )
-    private Double sessionScore;
+    private Integer sessionScore;
 
     @Schema(description = "점수 집계에 포함된 유효 구역 수", example = "9")
     private Integer validZoneCount;
@@ -43,7 +44,8 @@ public class SessionAnalyzeResponse {
     public static SessionAnalyzeResponse from(Long sessionId, SessionAnalysisResult result) {
         return SessionAnalyzeResponse.builder()
                 .sessionId(sessionId)
-                .sessionScore(result.getSessionScore())
+                // 내부(SessionAnalysisResult)는 소수로 계산하고 응답에서만 정수로 반올림한다.
+                .sessionScore(ScoreCalculator.roundScore(result.getSessionScore()))
                 .validZoneCount(result.getValidZoneCount())
                 .totalZoneCount(result.getTotalZoneCount())
                 .invalidZones(result.getInvalidZones())

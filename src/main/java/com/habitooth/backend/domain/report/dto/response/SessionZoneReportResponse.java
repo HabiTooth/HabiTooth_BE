@@ -27,9 +27,9 @@ public class SessionZoneReportResponse {
     @Schema(description = "촬영 시작 시각")
     private LocalDateTime scannedAt;
 
-    @Schema(description = "세션 종합 점수 = 유효 구역 zoneScore 의 단순 평균. 유효 구역이 없으면 null",
-            example = "82.6", nullable = true)
-    private Double sessionScore;
+    @Schema(description = "세션 종합 점수 = 유효 구역 zoneScore 의 단순 평균(정수). 유효 구역이 없으면 null",
+            example = "83", nullable = true)
+    private Integer sessionScore;
 
     @Schema(description = "점수에 포함된 유효 구역 수", example = "4")
     private Integer validZoneCount;
@@ -85,19 +85,19 @@ public class SessionZoneReportResponse {
         private Long uvScanImageId;
 
         @Schema(description = "구역 점수. 치석 점수와 치태 점수를 합성한 값(100 − 치석 감점 − 0.6 × 치태 감점). "
-                + "미촬영·분석 실패·무효 구역은 null", example = "82.7", nullable = true)
-        private Double zoneScore;
+                + "미촬영·분석 실패·무효 구역은 null. 정수", example = "83", nullable = true)
+        private Integer zoneScore;
 
         @Schema(description = "zoneScore 가 있어 종합 점수에 포함됐는지", example = "true")
         private Boolean zoneValid;
 
-        @Schema(description = "백색광(치석) 구역 점수 = 치아 점수 단순 평균. 백색광 미촬영이면 null",
-                example = "85.0", nullable = true)
-        private Double calculusZoneScore;
+        @Schema(description = "백색광(치석) 구역 점수 = 치아 점수 단순 평균(정수). 백색광 미촬영이면 null",
+                example = "85", nullable = true)
+        private Integer calculusZoneScore;
 
-        @Schema(description = "UV(치태) 구역 점수 = 치아 점수 단순 평균. UV 미촬영이면 null",
-                example = "96.2", nullable = true)
-        private Double plaqueZoneScore;
+        @Schema(description = "UV(치태) 구역 점수 = 치아 점수 단순 평균(정수). UV 미촬영이면 null",
+                example = "96", nullable = true)
+        private Integer plaqueZoneScore;
 
         @Schema(description = "FDI 번호가 확정된 치아 수. 백색광 결과 우선, 없으면 UV 결과", example = "5", nullable = true)
         private Integer detectedToothCount;

@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 @Builder
 public class DashboardScoreResponse {
     private Long sessionId;
-    private Double score;        // 세션 종합 점수(소수 1자리). 유효 구역이 없으면 0.0
-    private Double scoreDiff;    // 이전 세션 대비 점수 차이, 소수 1자리 (null = 이전 세션 없음)
+    private Integer score;       // 세션 종합 점수(정수). 유효 구역이 없으면 0
+    private Integer scoreDiff;   // 이전 세션 대비 점수 차이 (null = 이전 세션 없음)
     private LocalDateTime scannedAt;
 }

@@ -43,8 +43,8 @@ public class ReportToothAreaResponse {
     @Schema(description = "치아 면적 대비 병변 면적 비율(%)", example = "19.3")
     private Double areaRatio;
  
-    @Schema(description = "치아 점수 (100 - DAMAGE_K × areaRatio)", example = "42.1")
-    private Double toothScore;
+    @Schema(description = "치아 점수 (100 - DAMAGE_K × areaRatio), 정수. 미검출 치아는 null", example = "42", nullable = true)
+    private Integer toothScore;
  
     @Schema(description = "위험 단계", example = "DANGER")
     private RiskLevel riskLevel;

@@ -17,12 +17,12 @@ public class ZoneScoreTrendItem {
     @Schema(description = "측정일", example = "2026-10-15")
     private LocalDate date;
 
-    @Schema(description = "구역 점수(치석·치태 합성)", example = "82.7")
-    private Double zoneScore;
+    @Schema(description = "구역 점수(치석·치태 합성), 정수", example = "83")
+    private Integer zoneScore;
 
-    @Schema(description = "백색광(치석) 구역 점수. 그 세션에서 백색광을 안 찍었으면 null", example = "85.0", nullable = true)
-    private Double calculusZoneScore;
+    @Schema(description = "백색광(치석) 구역 점수, 정수. 그 세션에서 백색광을 안 찍었으면 null", example = "85", nullable = true)
+    private Integer calculusZoneScore;
 
-    @Schema(description = "UV(치태) 구역 점수. 그 세션에서 UV 를 안 찍었으면 null", example = "96.2", nullable = true)
-    private Double plaqueZoneScore;
+    @Schema(description = "UV(치태) 구역 점수, 정수. 그 세션에서 UV 를 안 찍었으면 null", example = "96", nullable = true)
+    private Integer plaqueZoneScore;
 }

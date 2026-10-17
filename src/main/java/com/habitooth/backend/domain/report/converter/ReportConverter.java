@@ -8,6 +8,7 @@ import com.habitooth.backend.domain.ai.entity.AnalysisResult;
 import com.habitooth.backend.domain.ai.entity.AnalysisToothArea;
 import com.habitooth.backend.domain.ai.type.ToothDetectionStatus;
 import com.habitooth.backend.domain.common.type.JawType;
+import com.habitooth.backend.domain.ai.service.ScoreCalculator;
 import com.habitooth.backend.domain.ai.service.ToothLocalCoordinateMapper;
 import com.habitooth.backend.domain.common.type.SurfaceType;
 import com.habitooth.backend.domain.common.type.ViewType;
@@ -38,8 +39,8 @@ public class ReportConverter {
                 .taskId(analysisResult.getAiTaskId())
                 .analysisStatus(analysisResult.getAnalysisStatus())
                 .viewType(analysisResult.getViewType())
-                // @Deprecated totalScore(v1, 신규 쓰기 없음) 대신 zoneScore 를 소수 1자리 그대로 노출한다.
-                .totalScore(analysisResult.getZoneScore())
+                // @Deprecated totalScore(v1, 신규 쓰기 없음) 대신 zoneScore 를 정수로 반올림해 노출한다.
+                .totalScore(ScoreCalculator.roundScore(analysisResult.getZoneScore()))
                 .recommendation(analysisResult.getRecommendation())
                 .teeth(toToothAreaResponses(analysisResult.getToothAreas()))
                 .issues(toDetectedIssueResponses(analysisResult.getDetectedIssues()))
@@ -80,7 +81,7 @@ public class ReportConverter {
                 .viewType(viewType)
                 .lesionType(toothArea.getLesionType())
                 .areaRatio(toothArea.getAreaRatio())
-                .toothScore(toothArea.getToothScore())
+                .toothScore(ScoreCalculator.roundScore(toothArea.getToothScore()))
                 .riskLevel(toothArea.getRiskLevel())
                 .build();
     }

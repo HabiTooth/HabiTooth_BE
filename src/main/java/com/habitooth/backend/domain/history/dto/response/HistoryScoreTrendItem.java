@@ -10,5 +10,5 @@ import java.time.LocalDate;
 public class HistoryScoreTrendItem {
     private Long sessionId;
     private LocalDate date;
-    private Double score;
+    private Integer score;
 }

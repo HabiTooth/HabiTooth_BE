@@ -13,7 +13,7 @@ public class HistoryTodayResponse {
     private Long sessionId;
     private LocalDate date;
     private LocalTime time;
-    private Double score;
+    private Integer score;
     private RiskLevel riskLevel;
-    private Double scoreDiff;
+    private Integer scoreDiff;
 }
