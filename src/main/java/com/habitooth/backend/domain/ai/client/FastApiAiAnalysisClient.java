@@ -27,6 +27,7 @@ import com.habitooth.backend.domain.ai.dto.response.ToothStatusResult;
 import com.habitooth.backend.domain.ai.type.ToothDetectionStatus;
 import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.common.type.LightType;
+import com.habitooth.backend.domain.ai.service.ScoreCalculator;
 import com.habitooth.backend.domain.common.type.RiskLevel;
 import com.habitooth.backend.domain.common.type.ViewType;
 import com.habitooth.backend.global.error.ErrorCode;
@@ -777,23 +778,11 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
      * areaRatio(%) → 위험 단계.
      *
      * <p>모델 기반 결과는 FastAPI 가 riskLevel 을 내려주지만 형광 치태 결과에는 없어서
-     * Spring 이 판정한다. 임계값은 FastAPI 의 {@code RISK_*_THRESHOLD} 와 동일하게 맞췄으니
-     * 한쪽을 바꾸면 반드시 다른 쪽도 함께 바꿀 것.
+     * Spring 이 판정한다. 임계값은 {@link ScoreCalculator} 한 곳에서 관리한다(FastAPI 의
+     * {@code RISK_*_THRESHOLD} 와 동일, 한쪽을 바꾸면 반드시 다른 쪽도 함께 바꿀 것).
      */
     private RiskLevel riskLevelOf(double areaRatio) {
-        if (areaRatio >= 20.0) {
-            return RiskLevel.CRITICAL;
-        }
-        if (areaRatio >= 10.0) {
-            return RiskLevel.HIGH;
-        }
-        if (areaRatio >= 5.0) {
-            return RiskLevel.MEDIUM;
-        }
-        if (areaRatio >= 2.0) {
-            return RiskLevel.LOW;
-        }
-        return RiskLevel.VERY_LOW;
+        return ScoreCalculator.riskLevelOfAreaRatio(areaRatio);
     }
 
     private List<PolygonPoint> convertPoints(List<FastApiPoint> points) {
