@@ -5,6 +5,7 @@ import com.habitooth.backend.domain.ai.entity.AnalysisResult;
 import com.habitooth.backend.domain.ai.type.ToothDetectionStatus;
 import com.habitooth.backend.domain.common.type.LesionType;
 import com.habitooth.backend.domain.common.type.LightType;
+import com.habitooth.backend.domain.common.type.RiskLevel;
 import com.habitooth.backend.domain.common.type.ViewType;
 import com.habitooth.backend.domain.scan.entity.ScanImage;
 import lombok.AccessLevel;
@@ -17,10 +18,7 @@ import java.util.Map;
 
 /**
  * 치아 → 구역 → 세션 3단계 점수 산식을 한곳에 모은 유틸.
- *
- * <p>FastAPI 는 치아별 {@code areaRatio}/{@code riskLevel} 만 주고 점수는 주지 않으므로
- * Spring 이 아래 산식으로 합성한다. 여러 서비스에서 같은 산식이 필요해 정적 유틸로 뺐다.
- * (oralHealthScore / 노후화 감쇠 / 주간 점수까지 붙으면 @Component ScoreService 로 승격할 것)
+
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ScoreCalculator {
@@ -36,7 +34,7 @@ public final class ScoreCalculator {
 
     /**
      * 치아 점수 = {@code max(0, 100 - DAMAGE_K × areaRatio)}.
-     * areaRatio 가 없으면(병변 없는 치아) 만점(100)으로 본다.
+
      */
     public static double toothScore(Double areaRatio) {
         if (areaRatio == null) {
@@ -47,12 +45,7 @@ public final class ScoreCalculator {
 
     /**
      * 구역 점수 = 검출(DETECTED)된 치아 toothScore 의 <b>단순 평균</b>.
-     * 검출 치아가 {@value #MIN_VALID_TEETH}개 미만이거나 커버리지(검출/기대)가 {@value #MIN_COVERAGE_RATIO}
-     * 미만이면 신뢰 불가로 보고 null. NOT_DETECTED/SKIPPED 행은 분모(기대 치아)에만 들어간다.
-     *
-     * <p>v2.2 까지는 {@code 0.7 × 평균 + 0.3 × 최저} 였으나, 리포트 UI 가 구역 점수를 "치아 점수의
-     * 평균"으로 설명하기로 하면서 FastAPI(scoreVersion 2.3)와 함께 단순 평균으로 확정했다.
-     * 2.3 부터는 UV 구역 점수도 FastAPI 가 주므로, 이 메서드는 구버전 FastAPI 의 UV 결과에만 쓰인다.
+
      */
     public static Double zoneScore(List<ToothStatusResult> toothStatuses) {
         if (toothStatuses == null || toothStatuses.isEmpty()) {
@@ -83,30 +76,14 @@ public final class ScoreCalculator {
 
     /**
      * 병변 심각도 가중치 — 같은 areaRatio 라도 치석이 치태보다 무겁게 감점된다.
-     *
-     * <p>치태는 칫솔질로 제거되는 가역적 단계지만, 치석은 이미 석회화돼 스케일링 없이는
-     * 사라지지 않고 치주질환으로 진행하는 단계다. 그래서 치석 감점은 100%, 치태 감점은
-     * 60% 만 반영한다. 실데이터가 쌓이면 재튜닝할 임시값이며, 바꿀 때는
-     * {@link #SCORE_VERSION} 도 함께 올릴 것.
+
      */
     public static final double CALCULUS_SEVERITY_WEIGHT = 1.0;
     public static final double PLAQUE_SEVERITY_WEIGHT = 0.6;
 
     /**
      * 한 구역의 치석 점수·치태 점수를 하나로 합친다.
-     *
-     * <p>같은 구역을 백색광(치석 모델)과 UV(형광 치태)로 각각 찍으면 이미지가 2장 생기고
-     * 구역 점수도 2개 나온다. 예전엔 나중에 처리된 쪽이 앞쪽을 덮어써서 한쪽 광원의 결과가
-     * 통째로 사라졌다.
-     *
-     * <p>산식은 <b>점수 평균이 아니라 감점 합산</b>이다:
-     * {@code 100 - (1.0 × 치석감점 + 0.6 × 치태감점)}.
-     * 평균을 내면 "치석은 깨끗한데 치태가 심한" 구역이 중간 점수로 희석돼 버리는 반면,
-     * 감점을 더하면 두 병변이 함께 있는 구역이 제대로 더 나쁘게 나온다.
-     * 한쪽 광원만 찍은 구역은 그 광원의 감점만 반영된다 — 측정하지 않은 병변을
-     * 있다고도, 없다고도 가정하지 않는다.
-     *
-     * @return 두 점수가 모두 null(= 유효 구역 점수 없음)이면 null
+
      */
     public static Double combineZoneScore(Double calculusZoneScore, Double plaqueZoneScore) {
         if (calculusZoneScore == null && plaqueZoneScore == null) {
@@ -236,5 +213,60 @@ public final class ScoreCalculator {
     /** 점수·점수 차이의 공통 반올림(소수 1자리). 조회 API 가 scoreDiff 를 만들 때도 이걸 쓴다. */
     public static double round1(double value) {
         return Math.round(value * 10) / 10.0;
+    }
+
+    // ------------------------------------------------------------------
+    // 위험 단계(RiskLevel) 임계값 — 치아(areaRatio)·점수 두 축을 같은 식에서 도출한다.
+    // ------------------------------------------------------------------
+
+    /**
+     * areaRatio(%) → RiskLevel 임계값(이상). FastAPI 의 {@code RISK_*_THRESHOLD} 와 동일하게 맞췄으니
+     * 한쪽을 바꾸면 반드시 다른 쪽도 함께 바꿀 것.
+     */
+    public static final double RISK_LOW_AREA_RATIO = 2.0;
+    public static final double RISK_MEDIUM_AREA_RATIO = 5.0;
+    public static final double RISK_HIGH_AREA_RATIO = 10.0;
+    public static final double RISK_CRITICAL_AREA_RATIO = 20.0;
+
+    /**
+     * 점수(0~100) → RiskLevel 임계값(초과).
+     */
+    public static final double RISK_VERY_LOW_SCORE_ABOVE = 100.0 - DAMAGE_K * RISK_LOW_AREA_RATIO;    // 94
+    public static final double RISK_LOW_SCORE_ABOVE = 100.0 - DAMAGE_K * RISK_MEDIUM_AREA_RATIO;      // 85
+    public static final double RISK_MEDIUM_SCORE_ABOVE = 100.0 - DAMAGE_K * RISK_HIGH_AREA_RATIO;     // 70
+    public static final double RISK_HIGH_SCORE_ABOVE = 100.0 - DAMAGE_K * RISK_CRITICAL_AREA_RATIO;   // 40
+
+    /** 치아 병변 면적비(%) → 위험 단계. */
+    public static RiskLevel riskLevelOfAreaRatio(double areaRatio) {
+        if (areaRatio >= RISK_CRITICAL_AREA_RATIO) {
+            return RiskLevel.CRITICAL;
+        }
+        if (areaRatio >= RISK_HIGH_AREA_RATIO) {
+            return RiskLevel.HIGH;
+        }
+        if (areaRatio >= RISK_MEDIUM_AREA_RATIO) {
+            return RiskLevel.MEDIUM;
+        }
+        if (areaRatio >= RISK_LOW_AREA_RATIO) {
+            return RiskLevel.LOW;
+        }
+        return RiskLevel.VERY_LOW;
+    }
+
+    /** 점수(0~100, 높을수록 좋음) → 위험 단계. {@link #riskLevelOfAreaRatio} 와 경계가 일치한다. */
+    public static RiskLevel riskLevelOfScore(double score) {
+        if (score > RISK_VERY_LOW_SCORE_ABOVE) {
+            return RiskLevel.VERY_LOW;
+        }
+        if (score > RISK_LOW_SCORE_ABOVE) {
+            return RiskLevel.LOW;
+        }
+        if (score > RISK_MEDIUM_SCORE_ABOVE) {
+            return RiskLevel.MEDIUM;
+        }
+        if (score > RISK_HIGH_SCORE_ABOVE) {
+            return RiskLevel.HIGH;
+        }
+        return RiskLevel.CRITICAL;
     }
 }
