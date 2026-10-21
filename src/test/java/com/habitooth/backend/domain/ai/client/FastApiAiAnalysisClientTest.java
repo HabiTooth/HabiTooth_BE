@@ -112,6 +112,10 @@ class FastApiAiAnalysisClientTest {
         assertThat(formField(calls.get(0).body(), "missing_teeth")).isEqualTo("18,28");
         assertThat(formField(calls.get(1).body(), "task_id")).isEqualTo(WHITE_TASK);
         assertThat(formField(calls.get(1).body(), "zone")).isEqualTo("UPPER_FRONT");
+        // preprocess 의 light_type 으로 FastAPI 가 치아 세그 가중치를 고른다
+        assertThat(formField(calls.get(1).body(), "light_type")).isEqualTo("WHITE");
+        assertThat(formField(calls.get(7).body(), "task_id")).isEqualTo(UV_TASK);
+        assertThat(formField(calls.get(7).body(), "light_type")).isEqualTo("UV");
         assertThat(formField(calls.get(3).body(), "mode")).isEqualTo("CALCULUS");
         assertThat(formField(calls.get(4).body(), "session_id")).isEqualTo("10");
         assertThat(formField(calls.get(9).body(), "task_id")).isEqualTo(UV_TASK);

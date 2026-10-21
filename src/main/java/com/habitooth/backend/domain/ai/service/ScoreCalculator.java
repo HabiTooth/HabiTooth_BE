@@ -189,10 +189,7 @@ public final class ScoreCalculator {
         return sessionScore(combineZoneScores(results));
     }
 
-    /**
-     * {@link #sessionScore(List)} 의 API 노출용 정수. 유효 구역이 없으면 0.
-     * 점수는 내부에서 소수 1자리로 계산하지만 화면에는 정수만 보여주기로 해서(기획 확정) 응답 직전에 반올림한다.
-     */
+   
     public static int sessionScoreOrZero(List<AnalysisResult> results) {
         Double score = sessionScore(results);
         return score == null ? 0 : (int) Math.round(score);

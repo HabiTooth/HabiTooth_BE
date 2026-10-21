@@ -106,8 +106,8 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
             ViewType viewType,
             Long sessionId
     ) {
-        // 1. 이미지 전처리
-        preprocess(taskId, imageResource, filename, viewType);
+        // 1. 이미지 전처리 (light_type 으로 2단계 치아 세그 가중치 선택)
+        preprocess(taskId, imageResource, filename, viewType, LightType.WHITE_LIGHT);
 
         // 2. 치아 영역 및 FDI 번호 검출 (결손치는 task/init 에서 등록됨)
         predictToothArea(taskId);
@@ -145,7 +145,8 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
             Long sessionId,
             String calculusTaskId
     ) {
-        preprocess(taskId, imageResource, filename, viewType);
+        // UV 전용 치아 세그 가중치를 쓰려면 1단계(/preprocess)에 light_type=UV 를 넘겨야 한다.
+        preprocess(taskId, imageResource, filename, viewType, LightType.UV_LIGHT);
         predictToothArea(taskId);
 
         // 3-B. UV 형광 치태 분석. report 가 UV 이미지 캐시를 비우므로 반드시 report 보다 먼저.
@@ -279,7 +280,8 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
             String taskId,
             Resource imageResource,
             String filename,
-            ViewType viewType
+            ViewType viewType,
+            LightType lightType
     ) {
         MultipartBodyBuilder builder = new MultipartBodyBuilder();
         builder.part("task_id", taskId);
@@ -289,6 +291,11 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
 
         if (viewType != null) {
             builder.part("zone", viewType.name());
+        }
+
+        String fastApiLightType = toFastApiLightType(lightType);
+        if (fastApiLightType != null) {
+            builder.part("light_type", fastApiLightType);
         }
 
         FastApiBaseResponse response = callFastApi(
