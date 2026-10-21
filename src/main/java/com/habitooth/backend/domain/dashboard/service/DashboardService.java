@@ -116,7 +116,10 @@ public class DashboardService {
                 continue;
                 }
 
+                // lesionType 은 병변 유무와 무관하게 광원별로 모든 치아 행에 찍힌다(백색광=CALCULUS, UV=PLAQUE).
+                // 그래서 라벨만 보고 세면 항상 100% 가 나온다 — 병변 면적이 실제로 검출된 치아만 "영향받은 치아"로 센다.
                 Set<Integer> affectedTeeth = toothAreas.stream()
+                        .filter(DashboardService::hasLesion)
                         .map(AnalysisToothArea::getToothNumber)
                         .filter(n -> n != null)
                         .collect(Collectors.toSet());
@@ -144,6 +147,11 @@ public class DashboardService {
                 .sessionId(session.getId())
                 .categories(categories)
                 .build();
+        }
+
+        /** 병변 면적이 검출된 치아인지. areaRatio 는 병변 없으면 0.0, 미검출 치아는 null 이다. */
+        private static boolean hasLesion(AnalysisToothArea area) {
+                return area.getAreaRatio() != null && area.getAreaRatio() > 0.0;
         }
 
         private List<AnalysisResult> getAnalysisResults(Long sessionId) {
