@@ -7,10 +7,7 @@ import lombok.Builder;
 import lombok.Getter;
 
 /**
- * 홈 위험도 카드 1장(치석 / 치태). 메인 숫자는 {@code score} 이고 종합 점수와 같은 척도(0~100, 높을수록 좋음)다.
- * {@code riskLevel} 은 치아별 등급의 최댓값이 아니라 {@code score} 의 구간으로 정한다
- * ({@code ScoreCalculator.riskLevelOfScore}). {@code affectedTeeth}/{@code detectedTeeth} 는
- * "치석 검출 치아 4/16개" 같은 근거 표기용 보조 필드다.
+ * 홈 위험도 카드 1장(치석 / 치태). 
  */
 @Getter
 @Builder
