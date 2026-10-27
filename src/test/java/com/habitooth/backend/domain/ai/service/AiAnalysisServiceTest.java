@@ -60,6 +60,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -140,7 +141,7 @@ class AiAnalysisServiceTest {
 
         CaptureQualityResponse expected = CaptureQualityResponse.builder().needsRetake(false).build();
         when(aiAnalysisClient.checkQuality(any(), anyString(), eq(ViewType.UPPER_RIGHT_MOLAR),
-                eq(LightType.WHITE_LIGHT), isNull()))
+                eq(LightType.WHITE_LIGHT), isNull(), eq(false)))
                 .thenReturn(expected);
 
         CaptureQualityResponse response = aiAnalysisService.checkCaptureQuality(
@@ -163,7 +164,7 @@ class AiAnalysisServiceTest {
                 .reason("TOOTH_NOT_DETECTED")
                 .message("치아가 1개만 인식되었습니다 (예상 3개). 각도와 거리를 확인해주세요.")
                 .build();
-        when(aiAnalysisClient.checkQuality(any(), anyString(), any(), any(), any()))
+        when(aiAnalysisClient.checkQuality(any(), anyString(), any(), any(), any(), anyBoolean()))
                 .thenReturn(expected);
 
         CaptureQualityResponse response = aiAnalysisService.checkCaptureQuality(
@@ -184,7 +185,7 @@ class AiAnalysisServiceTest {
         ));
         when(file.getResource()).thenReturn(mock(Resource.class));
         when(file.getOriginalFilename()).thenReturn("test.jpg");
-        when(aiAnalysisClient.checkQuality(any(), anyString(), any(), any(), any()))
+        when(aiAnalysisClient.checkQuality(any(), anyString(), any(), any(), any(), anyBoolean()))
                 .thenReturn(CaptureQualityResponse.builder().needsRetake(false).build());
 
         aiAnalysisService.checkCaptureQuality(
@@ -192,8 +193,27 @@ class AiAnalysisServiceTest {
 
         ArgumentCaptor<String> csvCaptor = ArgumentCaptor.forClass(String.class);
         org.mockito.Mockito.verify(aiAnalysisClient).checkQuality(
-                any(), anyString(), any(), any(), csvCaptor.capture());
+                any(), anyString(), any(), any(), csvCaptor.capture(), eq(false));
         assertThat(csvCaptor.getValue()).isEqualTo("18,28");
+    }
+
+    @Test
+    @DisplayName("시연 계정(demoMode=true) 이면 품질 검사에도 demo_mode=true 를 전달")
+    void checkCaptureQuality_demoMode_passesFlag() {
+        when(scanSessionRepository.findByIdAndUserIdAndDeletedAtIsNull(SESSION_ID, USER_ID))
+                .thenReturn(Optional.of(session));
+        when(userMissingToothRepository.findAllByUserId(USER_ID)).thenReturn(List.of());
+        when(userRepository.existsByIdAndDemoModeTrue(USER_ID)).thenReturn(true);
+        when(file.getResource()).thenReturn(mock(Resource.class));
+        when(file.getOriginalFilename()).thenReturn("test.jpg");
+        when(aiAnalysisClient.checkQuality(any(), anyString(), any(), any(), any(), anyBoolean()))
+                .thenReturn(CaptureQualityResponse.builder().needsRetake(false).build());
+
+        aiAnalysisService.checkCaptureQuality(
+                USER_ID, SESSION_ID, file, ViewType.UPPER_RIGHT_MOLAR, LightType.WHITE_LIGHT);
+
+        verify(aiAnalysisClient).checkQuality(
+                any(), anyString(), eq(ViewType.UPPER_RIGHT_MOLAR), eq(LightType.WHITE_LIGHT), isNull(), eq(true));
     }
 
     @Test
@@ -204,7 +224,7 @@ class AiAnalysisServiceTest {
         when(userMissingToothRepository.findAllByUserId(USER_ID)).thenReturn(List.of());
         when(file.getResource()).thenReturn(mock(Resource.class));
         when(file.getOriginalFilename()).thenReturn("test.jpg");
-        when(aiAnalysisClient.checkQuality(any(), anyString(), any(), any(), any()))
+        when(aiAnalysisClient.checkQuality(any(), anyString(), any(), any(), any(), anyBoolean()))
                 .thenThrow(new AiAnalysisHandler(ErrorCode.AI_QUALITY_CHECK_UNAVAILABLE));
 
         CaptureQualityResponse response = aiAnalysisService.checkCaptureQuality(
@@ -221,7 +241,7 @@ class AiAnalysisServiceTest {
         when(userMissingToothRepository.findAllByUserId(USER_ID)).thenReturn(List.of());
         when(file.getResource()).thenReturn(mock(Resource.class));
         when(file.getOriginalFilename()).thenReturn("test.jpg");
-        when(aiAnalysisClient.checkQuality(any(), anyString(), any(), any(), any()))
+        when(aiAnalysisClient.checkQuality(any(), anyString(), any(), any(), any(), anyBoolean()))
                 .thenThrow(new AiAnalysisHandler(ErrorCode.AI_QUALITY_CHECK_INVALID_REQUEST));
 
         assertThatThrownBy(() -> aiAnalysisService.checkCaptureQuality(
@@ -242,7 +262,7 @@ class AiAnalysisServiceTest {
         givenSaveAndFlushAssignsId();
 
         byte[] png = {(byte) 0x89, 'P', 'N', 'G'};
-        when(aiAnalysisClient.initTask("18")).thenReturn(WHITE_TASK);
+        when(aiAnalysisClient.initTask("18", false)).thenReturn(WHITE_TASK);
         when(aiAnalysisClient.analyzeWhite(eq(WHITE_TASK), eq(2L), any(), anyString(), eq(ZONE), eq(SESSION_ID)))
                 .thenReturn(whiteResponse(82.4, true).toBuilder()
                         .overlay(OverlayImageResult.builder().png(png).width(1600).height(1200).build())
@@ -257,13 +277,35 @@ class AiAnalysisServiceTest {
     }
 
     @Test
+    @DisplayName("시연 계정(demoMode=true) 이면 세션 분석의 모든 task/init 에 demo_mode=true 를 전달")
+    void analyzeSession_demoMode_passesFlagToInitTask() {
+        ScanImage uv = scanImage(1L, ZONE, LightType.UV_LIGHT, 1280, 960);
+        ScanImage white = scanImage(2L, ZONE, LightType.WHITE_LIGHT, 3200, 2400);
+        givenSession(List.of(uv, white));
+        givenSaveAndFlushAssignsId();
+        when(userRepository.existsByIdAndDemoModeTrue(USER_ID)).thenReturn(true);
+
+        when(aiAnalysisClient.initTask("18", true)).thenReturn(WHITE_TASK, UV_TASK);
+        when(aiAnalysisClient.analyzeWhite(eq(WHITE_TASK), eq(2L), any(), anyString(), eq(ZONE), eq(SESSION_ID)))
+                .thenReturn(whiteResponse(82.4, true));
+        when(aiAnalysisClient.analyzeUv(eq(UV_TASK), eq(1L), any(), anyString(), eq(ZONE), eq(SESSION_ID), eq(WHITE_TASK)))
+                .thenReturn(uvResponse(null));
+
+        SessionAnalysisResult result = aiAnalysisService.analyzeSession(USER_ID, SESSION_ID, null);
+
+        assertThat(result.getFailedCount()).isZero();
+        verify(aiAnalysisClient, times(2)).initTask("18", true);
+        verify(aiAnalysisClient, org.mockito.Mockito.never()).initTask(anyString(), eq(false));
+    }
+
+    @Test
     @DisplayName("오버레이 저장이 실패해도 분석 결과는 정상 저장된다 (오버레이는 보조 산출물)")
     void analyzeSession_overlayStoreFailureDoesNotFailAnalysis() {
         ScanImage white = scanImage(2L, ZONE, LightType.WHITE_LIGHT, 3200, 2400);
         givenSession(List.of(white));
         givenSaveAndFlushAssignsId();
 
-        when(aiAnalysisClient.initTask("18")).thenReturn(WHITE_TASK);
+        when(aiAnalysisClient.initTask("18", false)).thenReturn(WHITE_TASK);
         when(aiAnalysisClient.analyzeWhite(eq(WHITE_TASK), eq(2L), any(), anyString(), eq(ZONE), eq(SESSION_ID)))
                 .thenReturn(whiteResponse(82.4, true).toBuilder()
                         .overlay(OverlayImageResult.builder().png(new byte[]{1}).build())
@@ -386,7 +428,7 @@ class AiAnalysisServiceTest {
         givenSession(List.of(uv, white));
         givenSaveAndFlushAssignsId();
 
-        when(aiAnalysisClient.initTask("18")).thenReturn(WHITE_TASK, UV_TASK);
+        when(aiAnalysisClient.initTask("18", false)).thenReturn(WHITE_TASK, UV_TASK);
         when(aiAnalysisClient.analyzeWhite(eq(WHITE_TASK), eq(2L), any(), anyString(), eq(ZONE), eq(SESSION_ID)))
                 .thenReturn(whiteResponse(82.4, true));
         when(aiAnalysisClient.analyzeUv(eq(UV_TASK), eq(1L), any(), anyString(), eq(ZONE), eq(SESSION_ID), eq(WHITE_TASK)))
@@ -401,9 +443,9 @@ class AiAnalysisServiceTest {
         SessionAnalysisResult result = aiAnalysisService.analyzeSession(USER_ID, SESSION_ID, null);
 
         InOrder order = inOrder(aiAnalysisClient);
-        order.verify(aiAnalysisClient).initTask("18");
+        order.verify(aiAnalysisClient).initTask("18", false);
         order.verify(aiAnalysisClient).analyzeWhite(eq(WHITE_TASK), eq(2L), any(), anyString(), eq(ZONE), eq(SESSION_ID));
-        order.verify(aiAnalysisClient).initTask("18");
+        order.verify(aiAnalysisClient).initTask("18", false);
         order.verify(aiAnalysisClient).analyzeUv(eq(UV_TASK), eq(1L), any(), anyString(), eq(ZONE), eq(SESSION_ID), eq(WHITE_TASK));
         order.verify(aiAnalysisClient).cleanupTask(WHITE_TASK);
         order.verify(aiAnalysisClient).cleanupTask(UV_TASK);
@@ -477,7 +519,7 @@ class AiAnalysisServiceTest {
                                 .lesionType(LesionType.PLAQUE).build()))
                 .build();
 
-        when(aiAnalysisClient.initTask("18")).thenReturn(WHITE_TASK, UV_TASK);
+        when(aiAnalysisClient.initTask("18", false)).thenReturn(WHITE_TASK, UV_TASK);
         when(aiAnalysisClient.analyzeWhite(eq(WHITE_TASK), eq(2L), any(), anyString(), eq(ZONE), eq(SESSION_ID)))
                 .thenReturn(whiteV23);
         when(aiAnalysisClient.analyzeUv(eq(UV_TASK), eq(1L), any(), anyString(), eq(ZONE), eq(SESSION_ID), eq(WHITE_TASK)))
@@ -517,7 +559,7 @@ class AiAnalysisServiceTest {
         givenSession(List.of(white, uv));
         givenSaveAndFlushAssignsId();
 
-        when(aiAnalysisClient.initTask("18")).thenReturn(WHITE_TASK, UV_TASK);
+        when(aiAnalysisClient.initTask("18", false)).thenReturn(WHITE_TASK, UV_TASK);
         when(aiAnalysisClient.analyzeWhite(eq(WHITE_TASK), anyLong(), any(), anyString(), eq(ZONE), eq(SESSION_ID)))
                 .thenThrow(new AiAnalysisHandler(ErrorCode.AI_CALCULUS_FAILED));
         when(aiAnalysisClient.analyzeUv(eq(UV_TASK), anyLong(), any(), anyString(), eq(ZONE), eq(SESSION_ID), isNull()))
@@ -588,7 +630,7 @@ class AiAnalysisServiceTest {
                                 // 치아 bbox 밖(위·왼쪽)으로 삐져나온 점은 0 으로 clamp
                                 .polygon(List.of(PolygonPoint.builder().x(200.0).y(100.0).build())).build())))
                 .build();
-        when(aiAnalysisClient.initTask("18")).thenReturn(WHITE_TASK);
+        when(aiAnalysisClient.initTask("18", false)).thenReturn(WHITE_TASK);
         when(aiAnalysisClient.analyzeWhite(eq(WHITE_TASK), anyLong(), any(), anyString(), eq(ZONE), eq(SESSION_ID)))
                 .thenReturn(response);
 

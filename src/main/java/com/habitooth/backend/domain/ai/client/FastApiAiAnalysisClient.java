@@ -74,10 +74,13 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
     }
 
     @Override
-    public String initTask(String missingTeethCsv) {
+    public String initTask(String missingTeethCsv, boolean demoMode) {
         LinkedMultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         if (missingTeethCsv != null && !missingTeethCsv.isBlank()) {
             body.add("missing_teeth", missingTeethCsv);
+        }
+        if (demoMode) {
+            body.add("demo_mode", "true");
         }
 
         FastApiTaskInitResponse response = callFastApi(
@@ -203,7 +206,8 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
             String filename,
             ViewType viewType,
             LightType lightType,
-            String missingTeethCsv
+            String missingTeethCsv,
+            boolean demoMode
     ) {
         MultipartBodyBuilder builder = new MultipartBodyBuilder();
         builder.part("file", imageResource)
@@ -213,6 +217,9 @@ public class FastApiAiAnalysisClient implements AiAnalysisClient {
 
         if (missingTeethCsv != null && !missingTeethCsv.isBlank()) {
             builder.part("missing_teeth", missingTeethCsv);
+        }
+        if (demoMode) {
+            builder.part("demo_mode", "true");
         }
 
         String fastApiLightType = toFastApiLightType(lightType);

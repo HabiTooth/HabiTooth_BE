@@ -50,6 +50,13 @@ public class User {
     @Column(name = "tooth_profile_set_at")
     private LocalDateTime toothProfileSetAt;
 
+    /**
+     * 전시회 시연용 계정 여부. true 면 AI 분석 요청에 demo_mode=true 를 실어 구강 모형 데이터용 파이프라인을 탄다.
+     * 회원가입 시 항상 false 이고, 시연 계정은 운영자가 DB 에서 직접 켠다(API 로는 바꿀 수 없다).
+     */
+    @Column(name = "demo_mode", nullable = false)
+    private boolean demoMode = false;
+
     @CreatedDate
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
@@ -63,6 +70,7 @@ public class User {
         this.provider = provider;
         this.pushNotificationEnabled = true;
         this.reportNotificationEnabled = true;
+        this.demoMode = false;
     }
 
     public void updateProfile(String name, LocalDate birthDate, LocalDate lastDentalVisitAt) {

@@ -97,7 +97,7 @@ public class AiAnalysisService {
             log.info("Calling AI client for scanImageId={}, viewType={}, lightType={}",
                     scanImageId, request.getViewType(), request.getLightType());
 
-            taskId = aiAnalysisClient.initTask(getMissingTeethCsv(userId));
+            taskId = aiAnalysisClient.initTask(getMissingTeethCsv(userId), isDemoMode(userId));
 
             AiAnalyzeResponse response = request.getLightType() == LightType.UV_LIGHT
                     ? aiAnalysisClient.analyzeUv(taskId, scanImageId, imageResource, filename,
@@ -144,6 +144,7 @@ public class AiAnalysisService {
                 .orElseThrow(() -> new ScanHandler(ErrorCode.SESSION_NOT_FOUND));
 
         String missingTeethCsv = getMissingTeethCsv(userId);
+        boolean demoMode = isDemoMode(userId);
 
         try {
             return aiAnalysisClient.checkQuality(
@@ -151,7 +152,8 @@ public class AiAnalysisService {
                     file.getOriginalFilename(),
                     viewType,
                     lightType,
-                    missingTeethCsv
+                    missingTeethCsv,
+                    demoMode
             );
         } catch (AiAnalysisHandler e) {
             if (e.getErrorCode() == ErrorCode.AI_QUALITY_CHECK_UNAVAILABLE) {
@@ -200,6 +202,7 @@ public class AiAnalysisService {
                 .toList();
 
         String missingTeethCsv = getMissingTeethCsv(userId);
+        boolean demoMode = isDemoMode(userId);
         // 분석에 성공한 백색광 task 만 등록 → 같은 zone UV 의 calculus_task_id 로 쓴다.
         Map<ViewType, String> whiteTaskIdByZone = new EnumMap<>(ViewType.class);
         List<String> createdTaskIds = new ArrayList<>();
@@ -213,7 +216,7 @@ public class AiAnalysisService {
                     Resource imageResource = scanImageService.getImageResource(userId, image.getId());
                     String filename = scanImageService.getImageFilename(userId, image.getId());
 
-                    String taskId = aiAnalysisClient.initTask(missingTeethCsv);
+                    String taskId = aiAnalysisClient.initTask(missingTeethCsv, demoMode);
                     createdTaskIds.add(taskId);
 
                     AiAnalyzeResponse analyzeResponse;
@@ -553,6 +556,11 @@ public class AiAnalysisService {
 
     private static int imageHeightOf(ScanImage image) {
         return image.getHeight() != null ? image.getHeight() : ScanImage.DEFAULT_HEIGHT;
+    }
+
+    /** 시연용 계정이면 true. 결손치와 마찬가지로 task/init · quality-check 요청에 실어 FastAPI 로 보낸다. */
+    private boolean isDemoMode(Long userId) {
+        return userRepository.existsByIdAndDemoModeTrue(userId);
     }
 
     private String getMissingTeethCsv(Long userId) {
