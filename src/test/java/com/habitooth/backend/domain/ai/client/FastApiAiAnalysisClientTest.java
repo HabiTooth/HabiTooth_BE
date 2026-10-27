@@ -80,11 +80,11 @@ class FastApiAiAnalysisClientTest {
         taskIds.add(WHITE_TASK);
         taskIds.add(UV_TASK);
 
-        String whiteTaskId = client.initTask("18,28");
+        String whiteTaskId = client.initTask("18,28", false);
         AiAnalyzeResponse white = client.analyzeWhite(
                 whiteTaskId, 2L, image(), "white.jpg", ViewType.UPPER_FRONT, SESSION_ID);
 
-        String uvTaskId = client.initTask("18,28");
+        String uvTaskId = client.initTask("18,28", false);
         AiAnalyzeResponse uv = client.analyzeUv(
                 uvTaskId, 1L, image(), "uv.jpg", ViewType.UPPER_FRONT, SESSION_ID, whiteTaskId);
 
@@ -110,6 +110,7 @@ class FastApiAiAnalysisClientTest {
 
         // snake_case 폼 필드
         assertThat(formField(calls.get(0).body(), "missing_teeth")).isEqualTo("18,28");
+        assertThat(calls.get(0).body()).doesNotContain("name=\"demo_mode\"");   // 일반 계정은 필드 자체를 생략
         assertThat(formField(calls.get(1).body(), "task_id")).isEqualTo(WHITE_TASK);
         assertThat(formField(calls.get(1).body(), "zone")).isEqualTo("UPPER_FRONT");
         // preprocess 의 light_type 으로 FastAPI 가 치아 세그 가중치를 고른다
@@ -195,6 +196,19 @@ class FastApiAiAnalysisClientTest {
                         org.assertj.core.groups.Tuple.tuple(11, 120),
                         org.assertj.core.groups.Tuple.tuple(12, 0),
                         org.assertj.core.groups.Tuple.tuple(21, 0));
+    }
+
+    @Test
+    @DisplayName("시연 계정(demoMode=true) 이면 task/init 에 demo_mode=true 를 함께 보낸다")
+    void initTask_demoMode_sendsDemoModeField() {
+        taskIds.add(WHITE_TASK);
+
+        String taskId = client.initTask("18,28", true);
+
+        assertThat(taskId).isEqualTo(WHITE_TASK);
+        assertThat(calls.get(0).line()).isEqualTo("POST /api/ai/task/init");
+        assertThat(formField(calls.get(0).body(), "missing_teeth")).isEqualTo("18,28");
+        assertThat(formField(calls.get(0).body(), "demo_mode")).isEqualTo("true");
     }
 
     @Test
