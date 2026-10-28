@@ -1,0 +1,157 @@
+{
+  "code": "AI200",
+  "message": "구강 분석 완료 (시연용 고정 결과: OUTER_CENTER / WHITE_LIGHT)",
+  "success": true,
+  "result": {
+    "sessionId": null,
+    "zone": "OUTER_CENTER",
+    "surface": "OUTER",
+    "zoneScore": 96.3,
+    "zoneValid": true,
+    "detectedToothCount": 14,
+    "expectedToothCount": 14,
+    "coverageRatio": 1.0,
+    "scoreVersion": "2.3",
+    "summary": {
+      "totalPlaqueRatio": 0.0,
+      "totalCalculusRatio": 0.9,
+      "totalFluorescencePlaqueRatio": 0.0
+    },
+    "overlay": {
+      "image": null,
+      "width": 1600,
+      "height": 1200,
+      "format": "png"
+    },
+    "toothStatuses": [
+      {
+        "toothNumber": 23,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 0.0,
+        "toothScore": 100.0,
+        "riskLevel": "VERY_LOW"
+      },
+      {
+        "toothNumber": 22,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 0.0,
+        "toothScore": 100.0,
+        "riskLevel": "VERY_LOW"
+      },
+      {
+        "toothNumber": 21,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 0.0,
+        "toothScore": 100.0,
+        "riskLevel": "VERY_LOW"
+      },
+      {
+        "toothNumber": 11,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 0.0,
+        "toothScore": 100.0,
+        "riskLevel": "VERY_LOW"
+      },
+      {
+        "toothNumber": 12,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 0.0,
+        "toothScore": 100.0,
+        "riskLevel": "VERY_LOW"
+      },
+      {
+        "toothNumber": 13,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 0.0,
+        "toothScore": 100.0,
+        "riskLevel": "VERY_LOW"
+      },
+      {
+        "toothNumber": 34,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 0.0,
+        "toothScore": 100.0,
+        "riskLevel": "VERY_LOW"
+      },
+      {
+        "toothNumber": 33,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 0.0,
+        "toothScore": 100.0,
+        "riskLevel": "VERY_LOW"
+      },
+      {
+        "toothNumber": 32,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 0.0,
+        "toothScore": 100.0,
+        "riskLevel": "VERY_LOW"
+      },
+      {
+        "toothNumber": 31,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 3.5,
+        "toothScore": 89.5,
+        "riskLevel": "LOW"
+      },
+      {
+        "toothNumber": 41,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 8.9,
+        "toothScore": 73.3,
+        "riskLevel": "MEDIUM"
+      },
+      {
+        "toothNumber": 42,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 4.8,
+        "toothScore": 85.6,
+        "riskLevel": "LOW"
+      },
+      {
+        "toothNumber": 43,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 0.0,
+        "toothScore": 100.0,
+        "riskLevel": "VERY_LOW"
+      },
+      {
+        "toothNumber": 44,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 0.0,
+        "toothScore": 100.0,
+        "riskLevel": "VERY_LOW"
+      }
+    ],
+    "fluorescenceToothStatuses": [],
+    "demoOutputDir": null
+  }
+}

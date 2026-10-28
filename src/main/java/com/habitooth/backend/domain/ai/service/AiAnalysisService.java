@@ -2,7 +2,7 @@ package com.habitooth.backend.domain.ai.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.habitooth.backend.domain.ai.client.FastApiAiAnalysisClient;
+import com.habitooth.backend.domain.ai.client.AiAnalysisClient;
 import com.habitooth.backend.domain.ai.converter.AiAnalysisConverter;
 import com.habitooth.backend.domain.ai.dto.request.AiAnalyzeRequest;
 import com.habitooth.backend.domain.ai.dto.response.*;
@@ -55,7 +55,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AiAnalysisService {
 
-    private final FastApiAiAnalysisClient aiAnalysisClient;
+    /** 기본 빈은 {@code RoutingAiAnalysisClient}: 시연 계정이면 고정 응답, 아니면 FastAPI. */
+    private final AiAnalysisClient aiAnalysisClient;
     private final ScanImageService scanImageService;
     private final ScanSessionRepository scanSessionRepository;
     private final ScanImageRepository scanImageRepository;
@@ -539,7 +540,7 @@ public class AiAnalysisService {
     }
 
     /** FastAPI 가 polygon 을 계산한 좌표계 크기 (main_v12._resize_long_side_np 와 동일 규칙). */
-    static int[] fastApiCoordinateSize(int width, int height) {
+    public static int[] fastApiCoordinateSize(int width, int height) {
         int longSide = Math.max(width, height);
         if (FASTAPI_PREPROCESS_MAX_SIDE <= 0 || longSide <= FASTAPI_PREPROCESS_MAX_SIDE) {
             return new int[]{width, height};
