@@ -51,6 +51,7 @@ public enum ErrorCode {
     AI_REPORT_RESULT_EMPTY(HttpStatus.BAD_GATEWAY, "AI5009", "AI 리포트 결과가 비어 있습니다."),
     AI_ANALYSIS_RESULT_SAVE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR,"AI5010","AI 분석 결과 저장 중 오류가 발생했습니다."),
     AI_RESULT_FETCH_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "AI5011", "AI 상세 분석 결과 조회에 실패했습니다."),
+    AI_DEMO_FIXTURE_NOT_FOUND(HttpStatus.INTERNAL_SERVER_ERROR, "AI5014", "시연용 분석 결과가 준비되지 않은 구역입니다."),
 
     // Capture Quality Check (촬영 직후 경량 재촬영 판정)
     AI_QUALITY_CHECK_INVALID_REQUEST(HttpStatus.BAD_REQUEST, "AI4011", "촬영 품질 판정 요청이 올바르지 않습니다."),

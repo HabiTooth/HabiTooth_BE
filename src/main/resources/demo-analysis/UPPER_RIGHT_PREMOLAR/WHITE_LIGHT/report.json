@@ -1,0 +1,67 @@
+{
+  "code": "AI200",
+  "message": "구강 분석 완료 (시연용 고정 결과: UPPER_RIGHT_PREMOLAR / WHITE_LIGHT)",
+  "success": true,
+  "result": {
+    "sessionId": null,
+    "zone": "UPPER_RIGHT_PREMOLAR",
+    "surface": "OUTER",
+    "zoneScore": 100.0,
+    "zoneValid": true,
+    "detectedToothCount": 4,
+    "expectedToothCount": 4,
+    "coverageRatio": 1.0,
+    "scoreVersion": "2.3",
+    "summary": {
+      "totalPlaqueRatio": 0.0,
+      "totalCalculusRatio": 0.0,
+      "totalFluorescencePlaqueRatio": 0.0
+    },
+    "overlay": {
+      "image": null,
+      "width": 1600,
+      "height": 1200,
+      "format": "png"
+    },
+    "toothStatuses": [
+      {
+        "toothNumber": 16,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 0.0,
+        "toothScore": 100.0,
+        "riskLevel": "VERY_LOW"
+      },
+      {
+        "toothNumber": 15,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 0.0,
+        "toothScore": 100.0,
+        "riskLevel": "VERY_LOW"
+      },
+      {
+        "toothNumber": 14,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 0.0,
+        "toothScore": 100.0,
+        "riskLevel": "VERY_LOW"
+      },
+      {
+        "toothNumber": 13,
+        "surface": "OUTER",
+        "status": "DETECTED",
+        "lesionType": "CALCULUS",
+        "areaRatio": 0.0,
+        "toothScore": 100.0,
+        "riskLevel": "VERY_LOW"
+      }
+    ],
+    "fluorescenceToothStatuses": [],
+    "demoOutputDir": null
+  }
+}
